@@ -460,6 +460,10 @@ vegetation: the part of  that belongs to this system
 Top-level names: `GE_TD_DITHER`, `GE_TD_FAR`, `GE_TD_OCT`, `GE_TD_OCT_GLSL`, `GE_TD_VS`
 
 
+## `engine/vegetation/pe_tree_mid.js` — 6 KB
+vegetation: the part of  that belongs to this system
+
+
 ## `engine/decals/render.js` — 0 KB
 decals: the part of ge_render.js that belongs to this system
 
@@ -1713,6 +1717,10 @@ Top-level names: `GE_JOB_MESHLETS`
 
 
 ## `engine/renderer/pe_small_targets_shared.js` — 1 KB
+core: the part of  that belongs to this system
+
+
+## `engine/renderer/pe_front_first.js` — 6 KB
 core: the part of  that belongs to this system
 
 

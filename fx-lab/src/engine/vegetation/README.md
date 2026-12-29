@@ -38,6 +38,10 @@ vegetation: the part of ge_render.js that belongs to this system
 vegetation: the part of  that belongs to this system
 
 
+## `pe_tree_mid.js` (6 KB)
+vegetation: the part of  that belongs to this system
+
+
 ## `falling_leaves_shared.js` (1 KB)
 vegetation: the part of  that belongs to this system
 

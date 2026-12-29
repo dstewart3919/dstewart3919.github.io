@@ -345,7 +345,7 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(I), gl.STATIC_DRAW);
       gl.bindVertexArray(null);
-      this.road = { vao, vb, ib, n: I.length };
+      this.road = { vao, vb, ib, n: I.length, V, I }; /* V, I: for renderer/pe_front_first.js, which lets go of them */
       const Z = this.R.meshlets;
       if (Z) { /* in stretches along the road, in the order they are laid (they blend) */
         const pos = new Float32Array(V.length / 8 * 3);
@@ -382,7 +382,8 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
       gl.enable(gl.BLEND);
       gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
       gl.enable(gl.POLYGON_OFFSET_FILL);
-      gl.polygonOffset(-2, -6);
+      const FF = this.R.frontFirst;
+      gl.polygonOffset(FF && FF.road ? 0 : -2, -6); /* v221: with the road in the depth buffer already no push by slope: on flat road that is metres, and what lies behind a crest showed through it */
       gl.bindVertexArray(R.vao);
       this.roadDraw(U);
       if (this.G.roadDepthPass)

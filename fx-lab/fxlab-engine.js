@@ -2237,8 +2237,8 @@ GE_PROG.terrain = () => geProgram(geTerrainFs(), GE_TVS);
 
 /* Predator Engine · roads · the road ribbon's shader (moved from terrain/shaders.js in v112) */
 GE_PROG.road = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP; in vec4 vU; in float vL,vF; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_GC_GLSL} uniform sampler2D uT,uW; uniform sampler2DArray uMat,uMat2; uniform float uNrm,uPar,uRdDepth; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''} ${GE_GS_FS}
-        void main(){ geLmIn=1.; if(uRdDepth>.5&&(vU.x<.03||vU.x>.97)) discard;   /* the depth-only copy (terrain/terrain_fixes.js) leaves out the soft edges */ ${typeof GE_HOLE_ROAD !== 'undefined' ? GE_HOLE_ROAD : ''} vec2 uc=vP.xz/uS+.5; float wd=texture(uW,uc).r; if(wd>.03&&texture(uT,uc).r+wd>vP.y+.03) discard;
-          if(uRdDepth>.5){ o0=vec4(0.); return; }   /* v211: the depth copy needs no colour (it was shaded in full, twice the road's price) */
+        void main(){ geLmIn=1.; if(uRdDepth>.5&&(vU.x<.03||vU.x>.97)||uRdDepth>1.5&&(vU.x<.061||vU.x>.939||vF<.995)) discard;   /* the depth-only copy (terrain/terrain_fixes.js) leaves out the soft edges */ ${typeof GE_HOLE_ROAD !== 'undefined' ? GE_HOLE_ROAD : ''} vec2 uc=vP.xz/uS+.5; float wd=texture(uW,uc).r; if(wd>.03&&texture(uT,uc).r+wd>vP.y+.03) discard;
+          if(uRdDepth>.5){ geGB(vec3(0.,1.,0.),vec3(0.)); o0=vec4(0.,0.,0.,min(length(vP-uEye),4.9e4)); return; }   /* 2 = its solid middle (vF is .9999995 there after rounding, not 1), before the ground (renderer/pe_front_first.js) */   /* v211: the depth copy needs no colour (it was shaded in full, twice the road's price) */
           vec3 q=vec3(vU.x,vU.y,floor(vL+.5)); vec2 tg=normalize(vU.zw); float dq=length(vP-uEye); vec3 Vq=(vP-uEye)/dq;
           /* parallax: the lookup slides toward the eye by the surface's own height (ruts, stones and cracks stand in relief) */
           vec2 gx=dFdx(q.xy)*.6, gy=dFdy(q.xy)*.6;   /* the road's texture is read a little sharper than the screen footprint asks (anisotropic filtering does the rest) */
@@ -3512,7 +3512,7 @@ Predator.publish('renderer', {
 });
 Predator.publish('roads', {
   fields: [
-    'RM roadSig'],
+    'RM road roadSig'],
   methods: [
     'bwPiles drawRoads roadAdd roadDepthPass roadDraw roadMesh roadVerge']
 });
@@ -3562,7 +3562,7 @@ Predator.publish('vehicles', {
   fields: [
     'car carOn carSim trk'],
   methods: [
-    'carMats carSpin tYaw tf']
+    'carMats carSpin draw tYaw tf']
 });
 Predator.publish('water', {
   fields: [
@@ -3621,6 +3621,8 @@ Predator.publish('texcomp', { methods: ['texStep'] });
 Predator.publish('physics', { fields: ['rs0 ptime'] });
 /* the working state some systems hand to a partner: nav, probes, horizon and the light map to the job systems that run their work on threads; the boat to its wake,
    spray, camera and the replay; the spatial index's layers to its users */
+Predator.publish('frontFirst', { own: ['draw road'] });
+Predator.publish('treedraw', { own: ['res'] });
 Predator.publish('spatial', { own: ['L n tree ids items'] });
 Predator.publish('nav', { own: ['dynClear g R stat pathAsync'] });
 Predator.publish('boat', { own: ['api keys drive camE v w throttle nozzle boost speed draft pdraft flipT slam sternWet wet aground M beam'] });
@@ -7104,7 +7106,7 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(I), gl.STATIC_DRAW);
       gl.bindVertexArray(null);
-      this.road = { vao, vb, ib, n: I.length };
+      this.road = { vao, vb, ib, n: I.length, V, I }; /* V, I: for renderer/pe_front_first.js, which lets go of them */
       const Z = this.R.meshlets;
       if (Z) { /* in stretches along the road, in the order they are laid (they blend) */
         const pos = new Float32Array(V.length / 8 * 3);
@@ -7141,7 +7143,8 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
       gl.enable(gl.BLEND);
       gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
       gl.enable(gl.POLYGON_OFFSET_FILL);
-      gl.polygonOffset(-2, -6);
+      const FF = this.R.frontFirst;
+      gl.polygonOffset(FF && FF.road ? 0 : -2, -6); /* v221: with the road in the depth buffer already no push by slope: on flat road that is metres, and what lies behind a crest showed through it */
       gl.bindVertexArray(R.vao);
       this.roadDraw(U);
       if (this.G.roadDepthPass)
@@ -7515,6 +7518,7 @@ class VegetationSystem extends PESystem {
   /* each variant is grown twice: a near mesh and a cheaper far mesh (level of detail); the far mesh also casts the shadows */
   vegGrow(va, kind, name, seed, lod, v, V) {
     let near, far, mk;
+    va.lod0 = lod;
     va.sp = name; /* v182: the species, read by the falling leaves */
     if (kind === 'tree') {
       const TP = DP.tree.TREE_PRESETS, p = { ...(TP[name] || TP['Broadleaf (oak)']), seed, barkTexWorld: state.game_engine.fx.barkTile ?? 4 }; /* v161: bark tile 4 m (DynamicPlants' Bark tile) */
@@ -9060,6 +9064,8 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
       gl.enable(gl.DEPTH_TEST);
       if (!PN)
         gl.clear(gl.DEPTH_BUFFER_BIT);
+      if (this.R.frontFirst)
+        this.R.frontFirst.draw(X); /* v221: the road and the car before the ground */
       if (F.prepass && geoOn && P.onTerrain !== false) {
         gl.colorMask(false, false, false, false);
         geUse(this.R.core.programs.tDepth, { ...G0(), uVP: VP, uStride: { i: stride }, uBendR: Rp, uBL: { u4: BL } });
@@ -10309,7 +10315,7 @@ const GE_TD_VS = `#version 300 es
 class TreeDrawSystem extends PESystem {
   static key = 'treedraw';
   static needs = ['vegetation', 'frame'];
-  static uses = ['commands']; /* asked for when they are there */
+  static uses = ['commands', 'treeMid']; /* asked for when they are there */
   constructor() {
     super('vegetation.treedraw', { label: 'Trees: one draw call each, octahedral impostors', file: 'vegetation/tree_draw.js', groups: ['Tree drawing'] });
     this.res = new Map();
@@ -10416,6 +10422,8 @@ class TreeDrawSystem extends PESystem {
         L.bufs.forEach(b => gl.deleteBuffer(b));
       }
     this.st.meshBytes -= r.one.bytes;
+    if (r.mid && this.R.treeMid)
+      this.R.treeMid.free(r);
     r.one = null;
     this.st.merged--;
   }
@@ -10488,6 +10496,7 @@ class TreeDrawSystem extends PESystem {
         }
     r.bb = { rad, y0: Math.min(y0, 0), y1: Math.max(y1, .1) }; /* the far mesh's bounding cylinder, for framing the impostor views */
     r.one = { d: [d0, d1, d2], dM, bytes: d0.bytes + d1.bytes + d2.bytes + (dM ? dM.bytes : 0) };
+    r.src = va.sp && va.lod0 !== undefined ? { p, lod: va.lod0, area: typeof geLeafArea === 'function' ? geLeafArea(near) : 0 } : null; /* v221: for the middle meshes (vegetation/pe_tree_mid.js) */
     r.bk = (p.barkStyle || 'oak') + '|' + (p.barkHue ?? 28);
     this.st.merged++;
     this.st.meshBytes += r.one.bytes;
@@ -10810,6 +10819,12 @@ class TreeDrawSystem extends PESystem {
             gl.activeTexture(gl.TEXTURE12);
             gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.arr[r.arrK].tex);
             gl.uniform1i(u.uArr, 12);
+            const md = li === 0 && !depth && !refl && r.mid && this.R.treeMid ? this.R.treeMid.draw(va, r, P) : 0; /* v221: by distance, in up to three meshes */
+            if (md) {
+              F.draws += md;
+              this.st.drawsOne += md;
+              continue;
+            }
             gl.bindVertexArray(L.vao);
             gl.drawElementsInstanced(gl.TRIANGLES, L.count, gl.UNSIGNED_INT, 0, n);
             F.draws++;
@@ -10872,6 +10887,166 @@ class TreeDrawSystem extends PESystem {
     return `trees: ${r.oneDraw ? 'one draw per variant' : 'bark and leaves drawn apart'} (${r.merged} merged meshes ${r.meshMB} MB, ${r.arrays} texture arrays ${r.arrayMB} MB) · far: ${r.far}, ${r.impostors} baked in ${r.bakeMsTotal} ms (${r.bakeMsEach} ms each), ${r.impostorMB} MB · ${r.bandInstances} in the crossfade band`;
   }
 }
+
+/* =====================================================================
+   Predator Engine · vegetation · trees at middle distance (vegetation/pe_tree_mid.js): class TreeMidSystem (TreeMid). v221.  @after engine/vegetation/tree_draw.js
+   A tree was drawn with all its 15 to 25 thousand triangles up to 130 m away, then with about 500. The tree library makes two steps in between (about 6 and 2 thousand, the same
+   branches, fewer and larger leaves, made larger still until the crown is as full); here they are grown too, on a worker thread, and used from treeMidA and treeMidB metres on (farther when the view is zoomed in). Up to treeMidA nothing changes.
+   How it draws   the near trees of a variant are put in order (near, middle, farther) once a frame, and each part is drawn with its own mesh from the same list.
+   Until a mesh is there, and in the sea's mirror (which uses the far mesh), all is as before.
+   Settings (group Tree drawing): treeMid, treeMidA, treeMidB. Command: treemid.
+   ===================================================================== */
+/* the leaf area of a grown tree: each leaf is a flat card of four points */
+function geLeafArea(g) {
+  const L = g && g.leaves, P = L && L.position;
+  let a = 0;
+  for (let i = 0; P && i + 11 < P.length; i += 12) {
+    const x = P[i + 3] - P[i], y = P[i + 4] - P[i + 1], z = P[i + 5] - P[i + 2], u = P[i + 6] - P[i], v = P[i + 7] - P[i + 1], w = P[i + 8] - P[i + 2];
+    a += Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u);
+  }
+  return a;
+}
+class TreeMidSystem extends PESystem {
+  static key = 'treeMid';
+  static needs = ['core', 'treedraw', 'vegetation', 'frame', 'workers'];
+  static uses = ['commands'];
+  constructor() {
+    super('vegetation.treeMid', { label: 'Trees at middle distance: the library\u2019s in-between meshes', file: 'vegetation/pe_tree_mid.js', groups: ['Tree drawing'] });
+    this.out = 0;
+    this.n = [0, 0, 0];
+    this.tmp = new Float32Array(8 * 64);
+    this.made = 0;
+  }
+  init(R) {
+    this.R = R;
+    Predator.job('vegetation.treeMid', 'trees at middle distance', P => this.work(P), 26);
+    if (R.commands)
+      R.commands.on('treemid', () => this.line(), 'treemid: how many near trees are drawn with which mesh');
+  }
+  /* one tree at a time: asked of a worker, made into a mesh when it lands */
+  work(P) {
+    const T = this.R.treedraw, V = this.R.vegetation.veg;
+    if (P.treeMid === false || !P.plants || !V || !V.sets || V.queue && V.queue.length || this.out)
+      return false;
+    for (const s of V.sets)
+      if (s.kind === 'tree')
+        for (const va of s.vars) {
+          const r = T.res.get(va);
+          if (!r || !r.one || !r.src || r.mid && r.mid.length >= r.want)
+            continue;
+          if (!r.mid) {
+            r.mid = [];
+            r.want = Math.max(0, 2 - r.src.lod);
+            if (!r.want)
+              continue;
+          }
+          this.grow(va, r, r.src.lod + 1 + r.mid.length);
+          return true;
+        }
+    return false;
+  }
+  grow(va, r, lod) {
+    const p = r.src.p, land = g => {
+      this.out = 0;
+      if (this.R.treedraw.res.get(va) !== r || !r.one || !r.mid)
+        return; /* grown away meanwhile */
+      this.full(g, r.src.area);
+      const L = this.R.treedraw.mesh(g, va.ib[0]);
+      [L.vao, ...L.bufs].forEach(x => Predator.own(x, this));
+      r.mid.push(L);
+      this.made++;
+    };
+    this.out = 1;
+    const j = this.R.workers.run('dpTree', { p, lod }, { pri: 3, tag: 'treemid' });
+    if (j && j.then)
+      j.then(land, () => land(DP.tree.generateTree(p, lod)));
+    else
+      land(DP.tree.generateTree(p, lod));
+  }
+  /* fewer leaves would let the sky through: each grows about its middle until the tree has the full one's leaf area again */
+  full(g, area) {
+    const P = g.leaves && g.leaves.position, k = Math.min(1.8, Math.max(1, Math.sqrt(area / Math.max(geLeafArea(g), 1e-6))));
+    if (!P || !(k > 1.01))
+      return;
+    for (let i = 0; i + 11 < P.length; i += 12)
+      for (let c = 0; c < 3; c++) {
+        const m = (P[i + c] + P[i + 3 + c] + P[i + 6 + c] + P[i + 9 + c]) / 4;
+        for (let q = 0; q < 12; q += 3)
+          P[i + q + c] = m + (P[i + q + c] - m) * k;
+      }
+    this.k = k;
+  }
+  free(r) {
+    for (const L of r.mid || []) {
+      gl.deleteVertexArray(L.vao);
+      L.bufs.forEach(b => gl.deleteBuffer(b));
+    }
+    r.mid = null;
+  }
+  /* the near trees of a variant drawn in up to three parts; false = nothing to do here, draw them as before */
+  draw(va, r, P) {
+    const M = r.mid;
+    if (P.treeMid === false || !M || !M.length)
+      return 0;
+    const B = va.bk[0], N = this.R.vegetation.veg.cullN;
+    if (r.midN !== N || r.midB !== B.n) {
+      r.midN = N;
+      this.split(va, r, B, P);
+      r.midB = B.n;
+    }
+    let at = 0, d = 0;
+    for (let k = 0; k <= M.length; k++) {
+      const n = r.parts[k], L = k ? M[k - 1] : r.one.d[0];
+      this.n[k] += n;
+      if (n) {
+        gl.bindVertexArray(L.vao);
+        if (k) { /* its own part of the list */
+          gl.bindBuffer(gl.ARRAY_BUFFER, va.ib[0]);
+          gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 32, at * 32);
+          gl.vertexAttribPointer(6, 4, gl.FLOAT, false, 32, at * 32 + 16);
+        }
+        gl.drawElementsInstanced(gl.TRIANGLES, L.count, gl.UNSIGNED_INT, 0, n);
+        d++;
+      }
+      at += n;
+    }
+    return d;
+  }
+  split(va, r, B, P) {
+    const e = this.R.frame.eye || [0, 0, 0], A = B.arr, m = r.mid.length, one = r.src.lod === 0, zm = Math.max(1, (this.R.frame.zf || 1.7) / 1.7) ** 2, a = zm * (one ? P.treeMidA ?? 60 : P.treeMidB ?? 95) ** 2, b = zm * (P.treeMidB ?? 95) ** 2, c = r.parts = [0, 0, 0];
+    if (this.tmp.length < B.n * 8)
+      this.tmp = new Float32Array(B.n * 16);
+    const T = this.tmp, of = i => {
+      const x = A[i] - e[0], y = A[i + 1] - e[1], z = A[i + 2] - e[2], d = x * x + y * y + z * z;
+      return d < a ? 0 : m > 1 && d >= b ? 2 : 1;
+    };
+    let w = 0, moved = false;
+    for (let k = 0; k <= m; k++)
+      for (let i = 0; i < B.n; i++)
+        if (of(i * 8) === k) {
+          if (w !== i)
+            moved = true;
+          for (let q = 0; q < 8; q++)
+            T[w * 8 + q] = A[i * 8 + q];
+          w++;
+          c[k]++;
+        }
+    if (moved) {
+      A.set(T.subarray(0, w * 8));
+      gl.bindBuffer(gl.ARRAY_BUFFER, va.ib[0]);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, A, 0, w * 8);
+    }
+  }
+  line() {
+    const n = this.n;
+    this.n = [0, 0, 0];
+    return `trees at middle distance: ${this.made} meshes made; near trees drawn since the last look: ${n[0]} in full, ${n[1]} middle, ${n[2]} farther`;
+  }
+}
+Predator.auto(TreeMidSystem, 'TreeMid');
+Object.assign(GameEngine.schema['Tree drawing'], { treeMid: { v: true, label: 'Middle distance: lighter tree meshes (off = the full mesh up to 130 m)' },
+  treeMidA: { v: 60, min: 15, max: 130, step: 5, label: 'Middle distance: about a third of the triangles from here on (m)', when: P => P.treeMid !== false },
+  treeMidB: { v: 95, min: 30, max: 130, step: 5, label: 'Middle distance: about an eighth of them from here on (m)', when: P => P.treeMid !== false } });
 
 /* Predator Engine · decals · from ge_render.js (split by system in v99) */
 Object.assign(GameEngine, {
@@ -50854,9 +51029,10 @@ Predator.iface('terrain', {
    the edge). A bit of ground always lands on the same texel, so as the camera moves only the thin strips that come into reach are drawn; the rest is already there.
    A second, much smaller ground shader (GE_GCREAD) reads the finest ring that covers the pixel and does the rest as before: light, shadows, wetness, snow, prints, the swash, fog.
    Which ground   per block of the map (56 m): blocks the cache covers, and blocks so far off that the baked map (macroNear) has them alone, are drawn with the small shader; the others
-          (cliffs close by, where a texture laid from above would stretch, or a ring that is not filled yet) with the full one, as before. The two look alike, so blocks can mix.
+      (cliffs close by, where a texture laid from above would stretch, or a ring that is not filled yet) with the full one, as before. The two look alike, so blocks can mix.
    Filling        at most `cacheFill` thousand texels a frame, outermost ring first. After a jump (goto) that takes a second or two; until a ring is there, and while the camera is too fast
-          for it, the blocks that need it are drawn by the full shader: a coarser ring never stands in, so the ground is never softer than it should be.
+      for it, the blocks that need it are drawn by the full shader. v221: only while the camera moves faster than 6 m/s (a car) does a coarser ring stand in (cacheFast): at that
+      speed the difference cannot be seen, and the full shader was a third of the frame.
    Forgets        what terrainChanged() names (a box), or everything when the land, the mapping rules or the materials change: whenever the baked map is drawn again.
    Off by itself  while the tile size fades (zooming in and out), with a map view, glowing ground layers, the occlusion parallax of the high tiers, under water, or when memory runs low.
    Memory         size x size x 8 bytes x 5 rings, plus a third for the smaller copies: 2048 -> 223 MB, 1536 -> 126 MB, 1024 -> 56 MB.
@@ -51062,7 +51238,7 @@ class GroundCacheSystem extends PESystem {
     const N = this.N, m = this.R.core.lastDt || .016, L = this.eye0 || (this.eye0 = e.slice()), v = Math.hypot(e[0] - L[0], e[2] - L[2]) / Math.max(m, .004);
     this.eye0 = e.slice();
     this.v = v;
-    const jump = v * m > 60; /* v211: a cut (goto, a new camera) is not speed: counted as such, it kept the rings empty for two seconds after it, and the full shader drew everything meanwhile */
+    const jump = v * m > 60; /* v221: after a cut the speed from before it goes on (a car filmed from another side); v211: a cut (goto, a new camera) is not speed: counted as such, it kept the rings empty for two seconds after it, and the full shader drew everything meanwhile */
     /* the nearest ground in view: along the bottom edge of the picture (and its corners' height), stepped over the height map */
     const T = this.R.terrain, z = X.zoom || 1, f = cam.f, u = cam.u, hx = Math.hypot(f[0], f[2]) || 1, fx = f[0] / hx, fz = f[2] / hx, D = [f[0] * z - u[0], f[1] * z - u[1], f[2] * z - u[2]], dl = Math.hypot(D[0], D[1], D[2]);
     let near = 1e9;
@@ -51076,13 +51252,19 @@ class GroundCacheSystem extends PESystem {
     const under = Math.max(e[1] - T.heightAt(e[0], e[2]), 0), d0 = Math.min(near, Math.max(under, 1)), px1 = 2 / (z * (X.h || 800)), ahead = Math.hypot(D[0], D[2]) / dl * Math.min(near, 200); /* d0: how near the nearest ground can be; px1: a pixel's width 1 m away; ahead: how far out, level, the picture's bottom meets the ground */
     this.near = d0;
     this.ah = this.ah === undefined || Math.abs(this.ah - ahead) > 60 ? ahead : this.ah + (ahead - this.ah) * Math.min(1, m * 3); /* eased: the ground at the picture's bottom can jump from a near bank to a far field */
-    this.sp = jump ? 0 : v > (this.sp || 0) ? v : (this.sp || 0) + (v - (this.sp || 0)) * Math.min(1, m * 2);
+    this.sp = jump ? (X.P.cacheFast !== false ? this.sp || 0 : 0) : v > (this.sp || 0) ? v : (this.sp || 0) + (v - (this.sp || 0)) * Math.min(1, m * 2);
     const most = (X.w || 645) * (X.h || 1229) * .2, ah = this.ah; /* a ring may cost up to a fifth of the screen's pixels a frame to keep up; the full shader costs more than that */
+    const move = (jump ? this.sp : v) > 6 && X.P.cacheFast !== false; /* v221: over 6 m/s a finer ring that is not there yet is stood in for by the next one, until it is */
     for (const r of this.rings) {
+      if (r.ok)
+        r.slow = false;
+      else if (move)
+        r.slow = true;
       const px = r.half * 2 / N, q = px * GE_GCACHE_STEP;
       const h = r.half, sh = Math.min(Math.max(0, ah - h * .35) * 1.2, ah + h * .5), cx = Math.round((e[0] + fx * sh) / q) * q, cz = Math.round((e[2] + fz * sh) / q) * q;
       r.want = px >= d0 * px1 * .75 || r.k === GE_GCACHE_RINGS - 1; /* the next ring is as fine as a pixel from here: this one is not needed */
-      if (!r.want || this.sp * m * 1.3 / px * N > most * (r.set ? 1 : .7)) { /* or the camera is too fast for it to keep up: the blocks it would serve are drawn in full, as before */
+      if (!r.want || this.sp * m * 1.3 / px * N > most * (r.set ? 1 : r.slow ? .4 : .7)) { /* or the camera is too fast for it to keep up: the blocks it would serve are drawn in full, as before (v221, cacheFast: from the next ring; begun again only well below that speed, or a car filled it in every bend and threw it away on the straight) */
+        r.slow = r.want && move; /* v221 */
         r.ok = r.set = false;
         r.cx = cx;
         r.cz = cz;
@@ -51297,7 +51479,7 @@ class GroundCacheSystem extends PESystem {
       const in1 = Math.max(x0, e[0] - far) >= R.cx - lim && Math.min(x0 + w, e[0] + far) <= R.cx + lim && Math.max(z0, e[2] - far) >= R.cz - lim && Math.min(z0 + w, e[2] + far) <= R.cz + lim;
       let wait = !R.ok;
       for (const r of this.rings)
-        if (r.want && !r.ok && x0 < r.cx + r.half && x0 + w > r.cx - r.half && z0 < r.cz + r.half && z0 + w > r.cz - r.half)
+        if (r.want && !r.ok && !r.slow && x0 < r.cx + r.half && x0 + w > r.cx - r.half && z0 < r.cz + r.half && z0 + w > r.cz - r.half)
           wait = true; /* a ring this block needs is not there yet: the full shader, not a coarser ring */
       const cliff = this.steep[c] && d < 60;
       if (wait || rim || !in1 || (cliff && !cut)) {
@@ -51361,6 +51543,7 @@ Predator.auto(GroundCacheSystem, 'GroundCache');
 GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { groundCache: { v: 'Auto (where the tier has no occlusion parallax)', options: ['Off', 'Auto (where the tier has no occlusion parallax)', 'On'], label: 'Ground cache: blend the near ground\u2019s layers once and keep them (off = for every pixel of every frame)' },
   cacheSize: { v: '1536', options: ['1024', '1536', '2048'], label: 'Ground cache: texels across each ring (56, 126 or 223 MB)', when: P => P.groundCache !== 'Off' },
   cacheCliffs: { v: true, label: 'Ground cache: near cliffs drawn in full only where it is steep (off = the whole block round them)', when: P => P.groundCache !== 'Off' },
+  cacheFast: { v: true, label: 'Ground cache: while the camera moves quickly (over 6 m/s) the next ring stands in for the finest ones (off = the full ground shader there)', when: P => P.groundCache !== 'Off' },
   cacheUnder: { v: true, label: 'Ground cache: also while the camera is under water', when: P => P.groundCache !== 'Off' },
   cacheFill: { v: 120, min: 40, max: 1000, step: 20, label: 'Ground cache: thousand texels filled a frame after a jump', when: P => P.groundCache !== 'Off' } });
 
@@ -56259,6 +56442,145 @@ function geColorRT(w, h, on) {
 }
 
 /* =====================================================================
+   Predator Engine · renderer · what lies in front is drawn first (renderer/pe_front_first.js): class FrontFirstSystem (FrontFirst). v221.
+   The ground's shader is the dearest one there is, and on a road most of its work was painted over: first by the road, then by the car standing on it.
+   Road   its solid middle (not the soft edges, which let the ground through) goes into the depth buffer before the ground, with its distance; the ground's shader then never runs under it.
+          The road's own colour is drawn after the ground, as before. Where land stands in front of the road the land still wins, by depth.
+          It also hides road behind road (over a crest the far side's white edge line showed through the near side), and a bridge now has its own distance: it had
+          that of the valley under it, and the anti-aliasing drew its lines double in motion.
+   Car    drawn before the ground, the plants and the road, not after them: nothing behind it is shaded. From inside (cockpit) its windows are see-through, so there it stays last.
+   Settings (group Performance): roadFirst, carFirst. Command: frontfirst.
+   ===================================================================== */
+class FrontFirstSystem extends PESystem {
+  static key = 'frontFirst';
+  static needs = ['core', 'roads', 'texcomp'];
+  static uses = ['vehicles', 'camera', 'commands', 'glstate'];
+  constructor() {
+    super('renderer.frontFirst', { label: 'Road and car drawn before the ground under them', file: 'renderer/pe_front_first.js', groups: ['Performance'] });
+    this.car = false;
+    this.road = false;
+    this.one = null;
+  }
+  init(R) {
+    this.R = R;
+    const S = this, prev = R.core.hook('passVehicles');
+    if (prev)
+      R.core.hook('passVehicles', function (X) { /* the car's own pass, unless it is in the picture already */
+        if (!S.car)
+          return prev.call(this, X);
+      });
+    if (R.commands)
+      R.commands.on('frontfirst', () => this.line(), 'frontfirst: is the road, and the car, drawn before the ground');
+  }
+  /* called by the world pass (terrain/render.js) with an empty depth buffer, before the ground */
+  draw(X) {
+    const { P, U, fin, geoOn } = X;
+    this.car = this.road = false;
+    if (!fin || !geoOn)
+      return;
+    if (P.carFirst !== false)
+      this.carNow(P, U);
+    if (P.roadFirst !== false && P.onRoads !== false && P.onTerrain !== false)
+      this.roadNow(U);
+  }
+  carNow(P, U) {
+    const V = this.R.vehicles, C = this.R.camera;
+    if (!V || !V.carOn || C && C.rigCur && C.rigCur.interior)
+      return;
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    V.draw(P, U, false);
+    this.car = true;
+  }
+  /* the stretches of road that no other road lies on or under: where two overlap, the first copy would hide the lines of the lower one. Worked out once for a road mesh */
+  single(R) {
+    if (this.one && this.one.of === R.vao)
+      return this.one;
+    if (this.one) {
+      gl.deleteVertexArray(this.one.vao);
+      gl.deleteBuffer(this.one.ib);
+    }
+    const V = R.V || [], I = R.I || [], M = Math.floor(I.length / 24), X = new Float32Array(M * 4), out = []; /* a stretch = the 24 indices between two rows of five points: its middle, half width, place along the road */
+    let L = 0, road = 0;
+    const no = new Int32Array(M), len = [];
+    for (let m = 0; m < M; m++) {
+      const a = I[m * 24] * 8, b = a + 32, c = a + 40;
+      if (m && I[m * 24] !== I[m * 24 - 24] + 5) {
+        len[road++] = L;
+        L = 0;
+      }
+      X[m * 4] = (V[a] + V[b] + V[c] + V[c + 32]) / 4;
+      X[m * 4 + 1] = (V[a + 1] + V[b + 1] + V[c + 1] + V[c + 33]) / 4;
+      X[m * 4 + 2] = Math.hypot(V[b] - V[a], V[b + 1] - V[a + 1]) / 2;
+      X[m * 4 + 3] = L;
+      no[m] = road;
+      L += Math.hypot(V[c + 16] - V[a + 16], V[c + 17] - V[a + 17]);
+    }
+    len[road] = L;
+    for (let m = 0; m < M; m++) {
+      const x = X[m * 4], z = X[m * 4 + 1], w = X[m * 4 + 2];
+      let free = true;
+      for (let q = 0; q < M && free; q++) {
+        const dx = X[q * 4] - x, dz = X[q * 4 + 1] - z, r = w + X[q * 4 + 2] + 2.5;
+        if (dx * dx + dz * dz > r * r)
+          continue;
+        const s = Math.abs(X[q * 4 + 3] - X[m * 4 + 3]);
+        free = no[q] === no[m] && Math.min(s, len[no[m]] - s) < r * 1.7; /* its own neighbours, also over the join of a closed road */
+      }
+      if (free)
+        for (let k = m * 24; k < m * 24 + 24; k++)
+          out.push(I[k]);
+    }
+    const vao = gl.createVertexArray(), ib = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, R.vb);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(out), gl.STATIC_DRAW);
+    gl.bindVertexArray(quadVAO);
+    R.V = R.I = null;
+    this.one = { of: R.vao, vao, ib, n: out.length, left: M - out.length / 24 };
+    return this.one;
+  }
+  roadNow(U) {
+    const W = this.R.roads, R = W.road, pr = this.R.core.programs.road;
+    if (!R || !R.n || !pr || !this.R.texcomp.matT2 || !pr.u)
+      return;
+    const S1 = this.single(R);
+    if (!S1.n)
+      return;
+    geUse(pr, U);
+    if (!pr.u.uRdDepth)
+      return;
+    const S = this.R.glstate, cm = S && S.colorMaskNow() || gl.getParameter(gl.COLOR_WRITEMASK);
+    gl.colorMask(false, false, false, true); /* the distance alone: the road's colour is blended over it later and keeps it */
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.enable(gl.POLYGON_OFFSET_FILL); /* a small push toward the eye, the same as the road's own colour gets now (roads/roads.js), so the two lie at the same depth */
+    gl.polygonOffset(0, -6);
+    gl.uniform1f(pr.u.uRdDepth, 2);
+    gl.bindVertexArray(S1.vao);
+    gl.drawElements(gl.TRIANGLES, S1.n, gl.UNSIGNED_INT, 0);
+    gl.uniform1f(pr.u.uRdDepth, 0);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.colorMask(cm[0], cm[1], cm[2], cm[3]);
+    gl.bindVertexArray(quadVAO);
+    this.road = true;
+  }
+  line() {
+    return 'drawn before the ground: ' + ([this.road && 'the road', this.car && 'the car'].filter(Boolean).join(' and ') || 'nothing') + (this.one ? ` (${this.one.left} stretches of road overlap another and are left out)` : '');
+  }
+}
+Predator.auto(FrontFirstSystem, 'FrontFirst');
+GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { roadFirst: { v: true, label: 'Road drawn before the ground, so the ground under it is not worked out (off = the ground first, painted over)' },
+  carFirst: { v: true, label: 'Car drawn before what is behind it (off = after it)' } });
+
+/* =====================================================================
    Predator Engine · core · generation and loading on background threads (core/pe_bg_jobs.js): class BgJobSystem (BgJobs). v187.
    The rule: every use of plant generation, rock generation, parallax / relief generation and loading runs on the worker pool (core/pe_workers.js), as
    core/pe_heavy_jobs.js did for nav, probe shapes, the horizon map, rock shapes and trees. This file moves what was still on the main thread. Each job has
@@ -59202,8 +59524,8 @@ if (Workers.early)
 const BgJobs = Predator.make(BgJobSystem); /* v187: ground layers, plants, bark, relief, detail, cliff map, rock merge, local nav, probe light, light map, packed assets and the first world on the worker pool (core/pe_bg_jobs.js) */
 /* systems spread over several files: each file adds its part (Predator.part); the fields only that system writes live in it, the rest stay on the engine object */
 const WaterSys = Predator.make(Predator.partClass('water', 'water', ['terrain', 'vegetation', 'ocean', 'lighting', 'player', 'effects', 'emissive', 'weather', 'sea', 'frame', 'camera', 'waterNear', 'waterState', 'planet', 'mirrorNeed'])); /* lakes, rivers, falls, the under-water view, the sea probe */
-const TerrainSys = Predator.make(Predator.partClass('terrain', 'terrain', ['hidden', 'input', 'water', 'texcomp', 'player', 'vegetation', 'frame', 'roads', 'worldRules', 'entities', 'props', 'rocks', 'leaves', 'lighting', 'planet', 'spatial', 'tiers'])); /* heights each frame, editing, relief, the baked ground */
-const RoadSys = Predator.make(Predator.partClass('roads', 'roads', ['terrain', 'water', 'texcomp', 'groundContact', 'meshlets', 'planet'])); /* roads: graded, meshed, drawn */
+const TerrainSys = Predator.make(Predator.partClass('terrain', 'terrain', ['frontFirst', 'hidden', 'input', 'water', 'texcomp', 'player', 'vegetation', 'frame', 'roads', 'worldRules', 'entities', 'props', 'rocks', 'leaves', 'lighting', 'planet', 'spatial', 'tiers'])); /* heights each frame, editing, relief, the baked ground */
+const RoadSys = Predator.make(Predator.partClass('roads', 'roads', ['frontFirst', 'terrain', 'water', 'texcomp', 'groundContact', 'meshlets', 'planet'])); /* roads: graded, meshed, drawn */
 const PhysicsSys = Predator.make(Predator.partClass('physics', 'physics', ['entities', 'player', 'holes', 'terrain', 'water', 'spatial', 'interiors', 'events', 'vegetation', 'waterState'])); /* collision queries and moving objects */
 const CameraSys = Predator.make(Predator.partClass('camera', 'camera', ['gui', 'player', 'tiers', 'terrain', 'water', 'entities', 'frame', 'holes', 'spatial', 'vehicles', 'events', 'renderer', 'vegetation', 'volcano'])); /* bookmarks and named places (the rigs and fly camera are still old form) */
 const PlayerSys = Predator.make(Predator.partClass('player', 'player', ['terrain', 'water', 'vegetation', 'frame', 'camera', 'gui', 'physics', 'planet', 'entities']));

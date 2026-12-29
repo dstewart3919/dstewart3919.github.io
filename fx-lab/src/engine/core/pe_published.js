@@ -94,7 +94,7 @@ Predator.publish('renderer', {
 });
 Predator.publish('roads', {
   fields: [
-    'RM roadSig'],
+    'RM road roadSig'],
   methods: [
     'bwPiles drawRoads roadAdd roadDepthPass roadDraw roadMesh roadVerge']
 });
@@ -144,7 +144,7 @@ Predator.publish('vehicles', {
   fields: [
     'car carOn carSim trk'],
   methods: [
-    'carMats carSpin tYaw tf']
+    'carMats carSpin draw tYaw tf']
 });
 Predator.publish('water', {
   fields: [
@@ -203,6 +203,8 @@ Predator.publish('texcomp', { methods: ['texStep'] });
 Predator.publish('physics', { fields: ['rs0 ptime'] });
 /* the working state some systems hand to a partner: nav, probes, horizon and the light map to the job systems that run their work on threads; the boat to its wake,
    spray, camera and the replay; the spatial index's layers to its users */
+Predator.publish('frontFirst', { own: ['draw road'] });
+Predator.publish('treedraw', { own: ['res'] });
 Predator.publish('spatial', { own: ['L n tree ids items'] });
 Predator.publish('nav', { own: ['dynClear g R stat pathAsync'] });
 Predator.publish('boat', { own: ['api keys drive camE v w throttle nozzle boost speed draft pdraft flipT slam sternWet wet aground M beam'] });

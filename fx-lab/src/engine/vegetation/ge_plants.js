@@ -146,6 +146,7 @@ class VegetationSystem extends PESystem {
   /* each variant is grown twice: a near mesh and a cheaper far mesh (level of detail); the far mesh also casts the shadows */
   vegGrow(va, kind, name, seed, lod, v, V) {
     let near, far, mk;
+    va.lod0 = lod;
     va.sp = name; /* v182: the species, read by the falling leaves */
     if (kind === 'tree') {
       const TP = DP.tree.TREE_PRESETS, p = { ...(TP[name] || TP['Broadleaf (oak)']), seed, barkTexWorld: state.game_engine.fx.barkTile ?? 4 }; /* v161: bark tile 4 m (DynamicPlants' Bark tile) */
