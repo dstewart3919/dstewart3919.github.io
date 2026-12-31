@@ -16,7 +16,8 @@ Every app lives in its own folder and is never touched by a portfolio publish.
 | `/rig-motion-lab/` | Rig & Motion Lab (WebGL2 model viewer with rigging and animation clips; one `.js` file per model) |
 | `/waterfalls/` | Waterfalls (five real-time WebGL2 waterfall scenes with DynamicPlants trees, FX Lab water, TAA and four quality presets; single `index.html`, source in the private `waterfalls` repo) |
 | `/volcano-lavaflow-ocean/` | Volcano Lava Flow Ocean (real-time canvas simulation of molten lava cascading into the sea with steam plumes; source in https://github.com/dstewart3919/volcano-lavaflow-ocean) |
-| `/earthfall/` | Earthfall (fly the Obsidian Dagger from New York to space and the Moon, and jump to Mars, and hit, crack and destroy any of the three worlds; plain ES modules with three.js, no build; source in https://github.com/dstewart3919/earthfall, synced here) |
+| `/space-engine/` | Space Engine, called Earthfall before (fly the Obsidian Dagger from New York to space, land on real worlds, and hit, crack and destroy any of them; source in https://github.com/dstewart3919/earthfall, synced here) |
+| `/earthfall/` | Only sends old links on to `/space-engine/` |
 | `/building-generator/` | Building Generator (210 types of low-poly buildings, bridges, castles, temples and fantasy buildings with parallax textures, destruction and GLB export; plain ES modules with three.js, no build; source in https://github.com/dstewart3919/building-generator, synced here) |
 | `/object-generator/` | Object Generator (1000 kinds of procedural prop and 40 furnished scenes that can be edited, broken and saved as GLB; plain ES modules with three.js, no build; source: https://github.com/dstewart3919/object-generator, synced here) |
 | `/material-manager/` | Material Manager (procedural material preview and management demo; source: https://github.com/dstewart3919/material-manager, synced here) |

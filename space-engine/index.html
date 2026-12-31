@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Space Engine</title>
+<meta name="description" content="Fly from the streets of New York to the edge of the galaxy, then crack planets, moons and the sun apart. Plays in your browser.">
+<!-- the picture and words shown when the link is shared -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Space Engine">
+<meta property="og:title" content="Space Engine">
+<meta property="og:description" content="Fly from the streets of New York to the edge of the galaxy, then crack planets, moons and the sun apart. Plays in your browser.">
+<meta property="og:url" content="https://dstewart3919.github.io/space-engine/">
+<meta property="og:image" content="https://dstewart3919.github.io/space-engine/assets/share.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Obsidian Dagger in front of the Earth cracking open, with light pouring out">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Space Engine">
+<meta name="twitter:description" content="Fly from the streets of New York to the edge of the galaxy, then crack planets, moons and the sun apart. Plays in your browser.">
+<meta name="twitter:image" content="https://dstewart3919.github.io/space-engine/assets/share.jpg">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#000000">
+<meta name="claude:search" content="Space Engine is a 3D space flight game. Take off in the Obsidian Dagger ship from Central Park in New York, climb through clouds and a glowing atmosphere into orbit, visit an animated sun, fly or hyperspace-jump to the Moon and Mars, then fly back down and land. Drop meteors and asteroids from the ship or from an orbit view of the same world, then fly down into the glowing craters they leave; enough damage cracks the planet and bursts it into shards. Dark cinematic look with a minimal flight HUD; similar to a space flight simulator crossed with Solar Smash.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'"><!-- the page does not wait for the letters -->
+<style>
+:root{--ink:#eef3f7;--dim:#9fb0bd;--hot:#ffb347;--panel:rgba(10,14,19,.62);--line:rgba(255,255,255,.22)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:15px/1.35 "Chakra Petch",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
+.frost button{backdrop-filter:blur(6px);background:rgba(8,12,16,.55)}/* the live blur behind every button, up to v85: the phone had to blur the moving picture again under each one, every frame (localStorage space-engine-buttons = frost) */
+button:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+button.on{border-color:var(--hot);color:var(--hot)}
+.hud{position:fixed;inset:0;pointer-events:none;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
+.hud>*{pointer-events:auto;position:absolute}
+#read{left:12px;top:12px;pointer-events:none;text-shadow:0 1px 6px #000}
+#read b{display:block;font-size:26px;font-weight:600;line-height:1.1}
+#read span{color:var(--dim);font-size:13px}
+#read #regime{color:var(--hot);font-size:15px;margin-top:6px}
+#bSteer,#bDive{position:absolute;right:12px;top:calc(168px + env(safe-area-inset-top))}
+#bTime{position:absolute;right:104px;top:calc(64px + env(safe-area-inset-top))}#bTime.low{right:134px;top:calc(104px + env(safe-area-inset-top))}#bTerra{position:absolute;right:12px;top:calc(156px + env(safe-area-inset-top))}
+.sheet{left:50%;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 8px);transform:translateX(-50%);width:min(94%,420px);background:rgba(8,12,16,.90);border:1px solid var(--line);border-radius:14px;padding:14px;z-index:4;max-height:72vh;overflow:auto;touch-action:pan-y}.sheet h2{margin:0 0 10px;font-size:22px;display:flex;justify-content:space-between;align-items:baseline}.sheet h2 i{font-style:normal;font-size:14px;color:var(--dim);font-weight:400}.sheet p{margin:12px 0 6px;color:var(--dim);font-size:13px}.sheet .row,.seg{display:flex;flex-wrap:wrap;gap:8px}.sheet .row button,.seg button{flex:1 1 auto;padding:0 10px}
+.sheet label{display:grid;grid-template-columns:78px 1fr;align-items:center;min-height:44px;gap:10px}.sheet label[hidden]{display:none}.sheet input[type=range]{width:100%;height:44px;accent-color:var(--hot);touch-action:none}.sheet .row+label{margin-top:8px}
+.sheet>button{width:100%;margin-top:12px}.hot{border-color:var(--hot);color:var(--hot)}
+#bWorld{position:absolute;right:12px;top:calc(64px + env(safe-area-inset-top))}#bWorld.low{top:calc(104px + env(safe-area-inset-top))}
+#map{position:fixed;inset:0;z-index:4;touch-action:none}#mapDrag{position:absolute;inset:0}#mapLabels{position:absolute;inset:0;overflow:hidden;pointer-events:none}#mapLabels span{position:absolute;left:0;top:0;font-size:12px;color:#c9d6e2;white-space:nowrap;text-shadow:0 1px 4px #000,0 0 3px #000}#mapLabels .me{color:#8fe3b0}#mapLabels .sel{color:var(--hot);font-weight:600}
+#map.near #mapFind{display:none}#mapTop{position:absolute;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}#mapTop b{display:block;font-size:20px}#mapTop span{color:var(--dim);font-size:13px}#mapTop button{pointer-events:auto}
+#mapLow{position:absolute;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;max-width:520px;margin:0 auto}#mapLow input[type=range]{width:100%;min-height:32px}#mapFind{min-height:44px;font:16px inherit;border-radius:10px;border:1px solid var(--line);background:rgba(11,16,22,.85);color:var(--ink);padding:0 12px}
+#mapCard{position:absolute;left:12px;right:12px;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 156px);max-width:520px;margin:0 auto;background:rgba(8,12,16,.92);border:1px solid var(--line);border-radius:14px;padding:14px}#mapCard h2{margin:0 0 4px;font-size:18px}#mapCard p{margin:0 0 10px;color:var(--dim);font-size:13px;line-height:1.4}#mapCard .row{display:flex;gap:8px;flex-wrap:wrap}#mapCard .hot{border-color:var(--hot);color:var(--hot)}#destMap{width:100%;margin-bottom:8px;border-color:var(--hot);color:var(--hot)}
+#bRocks{position:absolute;right:12px;top:calc(168px + env(safe-area-inset-top));display:flex;flex-direction:column;gap:8px;align-items:stretch}
+#bScope{position:absolute;left:50%;top:calc(216px + env(safe-area-inset-top));transform:translateX(-50%);border-color:var(--hot);color:var(--hot);white-space:nowrap}.tag{pointer-events:auto;padding:4px 8px;cursor:pointer}
+#bView{position:absolute;right:12px;top:calc(116px + env(safe-area-inset-top))}
+#read.long b{font-size:20px;line-height:1.35}
+#top{right:12px;top:12px;display:flex;gap:8px}
+#bSound{padding:0 11px;display:grid;place-items:center}#bSound .x,#bSound.mute .w{display:none}#bSound.mute .x{display:inline}#bSound.mute{color:var(--dim)}
+#cutline{position:fixed;left:0;top:-1.5px;height:3px;border-radius:2px;transform-origin:0 50%;pointer-events:none;background:linear-gradient(90deg,rgba(255,190,90,.25),#fff3d0);box-shadow:0 0 12px #ff9a3c}
+#tip{left:50%;top:172px;transform:translateX(-50%);width:min(92%,520px);text-align:center;color:var(--dim);font-size:13px;pointer-events:none;text-shadow:0 1px 6px #000;transition:opacity 1s}
+#hud:has(#bDive:not([hidden])) #tip,#hud:has(#bSteer:not([hidden])) #tip{top:calc(216px + env(safe-area-inset-top))}
+#hud.strike #tip{top:calc(212px + env(safe-area-inset-top))}
+#auto{left:12px;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 154px);display:flex;gap:8px}
+#stick{left:12px;bottom:max(12px,env(safe-area-inset-bottom));width:132px;height:132px;border-radius:50%;border:1px solid var(--line);background:var(--panel)}
+#stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(255,255,255,.28);border:1px solid var(--line)}
+#thr{right:12px;bottom:max(12px,env(safe-area-inset-bottom));width:56px;height:190px;border-radius:14px;border:1px solid var(--line);background:var(--panel);overflow:hidden}
+#thr i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#ffb347,#e2552b);height:0}
+#thr span{position:absolute;left:0;right:0;top:6px;text-align:center;font-size:11px;color:var(--dim)}
+#boost{right:80px;bottom:max(12px,env(safe-area-inset-bottom));width:76px;height:76px;border-radius:50%}
+#bBlast{right:80px;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 84px);width:76px;height:62px;padding:0;border-radius:14px;border-color:#b58cff;color:#d3bbff;touch-action:none}#bBlast.on{background:rgba(120,60,220,.55);border-color:#e3d2ff;color:#fff}
+#bFire{right:12px;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 200px);width:76px;height:46px;padding:0;border-radius:14px;border-color:var(--hot);color:var(--hot)}@media (max-height:520px){#bFire{right:164px;bottom:max(12px,env(safe-area-inset-bottom))}}
+#aim{left:-24px;top:-24px;width:48px;height:48px;pointer-events:none;--k:#c9adff;background:radial-gradient(circle,var(--k) 0 1.6px,transparent 2.4px)}#aim.lock{--k:#ffd9a0}#aim i{position:absolute;inset:7px;border-radius:50%;border:1.5px solid var(--k);opacity:.85;-webkit-mask:conic-gradient(#000 0 12%,transparent 0 38%,#000 0 62%,transparent 0 88%,#000 0);mask:conic-gradient(#000 0 12%,transparent 0 38%,#000 0 62%,transparent 0 88%,#000 0)}#aim.lock i{inset:11px}
+#count{left:50%;top:clamp(214px,32%,320px);transform:translateX(-50%);width:220px;pointer-events:none;text-align:center;text-shadow:0 1px 6px #000,0 0 2px #000;--c:#9fc4ff}#count svg{display:block;width:124px;height:124px;margin:0 auto 6px;transform:rotate(-90deg);filter:drop-shadow(0 0 6px rgba(0,0,0,.7))}#count circle{fill:rgba(6,9,14,.42);stroke:rgba(255,255,255,.2);stroke-width:5}#count #countRing{fill:none;stroke:var(--c);stroke-linecap:round;stroke-dasharray:100}
+#count b{position:absolute;left:0;right:0;top:0;height:124px;display:grid;place-items:center;font-size:42px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}#count span{display:table;margin:0 auto;padding:1px 10px;border-radius:8px;background:rgba(6,9,14,.5);font-size:15px}#count #countOf{color:var(--dim);font-size:13px}#count.go b{color:var(--c)}@media (max-height:520px){#count{top:64px}#count svg{width:92px;height:92px}#count b{height:92px;font-size:32px}}
+#weap{left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;width:min(100%,760px)}
+#wrow{display:flex;gap:8px;overflow-x:auto;max-width:100%;padding:2px 10px;scrollbar-width:none;-webkit-overflow-scrolling:touch}#wrow::-webkit-scrollbar{display:none}#wrow button{flex:none;white-space:nowrap}
+#integ{left:50%;top:70px;transform:translateX(-50%);width:min(70%,360px);pointer-events:none;text-align:center;font-size:13px;color:var(--dim);text-shadow:0 1px 6px #000}
+#integ div{height:6px;border-radius:3px;background:rgba(255,255,255,.18);margin-top:4px;overflow:hidden}
+#integ i{display:block;height:100%;width:100%;background:var(--hot)}
+#load{position:fixed;inset:0;background:#000;display:grid;place-items:center;text-align:center;transition:opacity .8s;z-index:5}
+#load h1{font-size:40px;line-height:1.05;margin:0 0 6px;font-weight:600;letter-spacing:.02em}
+#load p{color:var(--dim);margin:0 0 18px}
+#bar{width:220px;height:4px;background:rgba(255,255,255,.15);border-radius:2px;margin:0 auto;overflow:hidden}
+#bar i{display:block;height:100%;width:100%;transform:scaleX(0);transform-origin:0 50%;background:var(--hot);transition:transform .35s ease-out}
+#bar{position:relative}#bar::after{content:'';position:absolute;inset:0;width:40%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:alive 1.3s linear infinite;will-change:transform}@keyframes alive{from{transform:translateX(-110%)}to{transform:translateX(260%)}}/* moved by the graphics chip, so it goes on while the page works */
+@media (prefers-reduced-motion:reduce){#bar::after{animation:none;opacity:0}}
+#menu{left:50%;top:50%;transform:translate(-50%,-50%);width:min(92%,420px);background:rgba(8,12,16,.92);border:1px solid var(--line);border-radius:14px;padding:16px}
+#menu h2{margin:0 0 6px;font-size:18px}#menu p{margin:0 0 10px;color:var(--dim);font-size:13px}
+#menu input{width:100%;min-height:44px;font:16px inherit;border-radius:10px;border:1px solid var(--line);background:#0b1016;color:var(--ink);padding:0 10px;margin-bottom:8px}
+#menu .row{display:flex;gap:8px;flex-wrap:wrap}#menu .k{margin:12px 0 8px}#menu a{color:var(--hot)}
+#read #far{color:var(--ink);font-size:13px;margin-top:2px}
+#tags{inset:0;pointer-events:none;overflow:hidden}.tag{position:absolute;left:0;top:0;text-align:center;font-size:12px;line-height:1.2;color:var(--dim);text-shadow:0 1px 5px #000,0 0 2px #000;white-space:nowrap}.tag b{display:block;font-weight:600}.tag.aim{color:var(--hot)}
+#dest{left:50%;top:50%;transform:translate(-50%,-50%);width:min(94%,400px);background:rgba(8,12,16,.92);border:1px solid var(--line);border-radius:14px;padding:16px;z-index:3}#dest h2{margin:0 0 6px;font-size:18px}
+.drow{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}.drow b{display:block;font-size:17px}.drow span{color:var(--dim);font-size:13px}.drow button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:76px;min-height:46px;line-height:1.15}.drow i{font-style:normal;font-size:11px;color:var(--dim)}.drow .hot{border-color:var(--hot);color:var(--hot)}#destRows{max-height:min(56vh,520px);overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}#destClose{width:100%;margin-top:8px}
+.jumping #stick,.jumping #thr,.jumping #boost,.jumping #bFire,.jumping #bBlast,.jumping #auto,.jumping #top,.jumping #bWorld,.jumping #bTime,.jumping #time,.jumping #bSteer,.jumping #bDive,.jumping #bRocks,.jumping #bView,.jumping #tip{opacity:0!important;pointer-events:none;transition:opacity .4s}
+#credit{left:12px;bottom:2px;font-size:10px;color:var(--dim);pointer-events:none}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script>/* the packed code (tools/pack.mjs) and the 3D library are asked for at once. ?code=plain: the plain source instead, file by file */ try { for (const k of Object.keys(localStorage)) if (k.startsWith('earthfall-')) { /* what was saved while the game had its first name */ const n = 'space-engine-' + k.slice(10); if (localStorage.getItem(n) === null) localStorage.setItem(n, localStorage.getItem(k)); localStorage.removeItem(k); } if (localStorage.getItem('space-engine-buttons') === 'frost') document.documentElement.classList.add('frost'); } catch (e) { /* plain */ } window.EF_CODE = new URLSearchParams(location.search).get('code') === 'plain' ? './src/main.js' : './pack/main.js'; for (const h of EF_CODE.includes('pack') ? [EF_CODE, 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js'] : []) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = h; document.head.append(l); }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="load"><div><h1>Space Engine</h1><p id="loadMsg">Loading the Earth…</p><div id="bar"><i></i></div></div></div>
+<div class="hud" id="hud" hidden>
+  <div id="read"><span>Altitude</span><b id="alt">0 m</b><span>Speed</span><b id="spd">0 km/h</b><div id="regime">Landed</div><div id="far"></div></div>
+  <div id="tags"></div>
+  <div id="top"><button id="bSound" aria-label="Sound"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z"/><path class="w" d="M13 7.2a4 4 0 0 1 0 5.6M15.4 5a7 7 0 0 1 0 10"/><path class="x" d="M13.5 8l4 4M17.5 8l-4 4"/></svg></button><button id="bMode">Strike view</button><button id="bMenu" aria-label="Map settings">Maps</button></div>
+  <button id="bView">Cockpit</button>
+  <button id="bScope" hidden>Zoom 1×<span> · close</span></button>
+  <button id="bWorld">Fly to…</button>
+  <div id="dest" hidden><h2 id="destTitle">Where to?</h2><button id="destMap">Star map: the planets, the stars, the galaxy</button><div id="destRows"></div><button id="destClose">Close</button></div>
+  <div id="tip"></div><div id="cutline" hidden></div>
+  <button id="bTime" aria-expanded="false">Time</button><button id="bTerra" hidden>Terraform</button>
+  <div id="time" class="sheet" hidden><h2><span id="tNow">12:00</span><i id="tDay">Day 1</i></h2><div class="seg" id="tRate" role="group" aria-label="How fast time runs"><button data-r="0">Stop</button><button data-r="1">Normal</button><button data-r="600">10 min/s</button><button data-r="3600">1 h/s</button><button data-r="21600">6 h/s</button><button data-r="86400">1 day/s</button></div><p>Go to the next</p><div class="row"><button data-t="eclipse" class="hot">Eclipse</button><button data-t="rise">Sunrise</button><button data-t="noon">Noon</button><button data-t="night">Midnight</button><button data-t="now">Right now</button></div><p>Sun, Moon and planets in the sky</p><div class="row"><button id="bBig" aria-pressed="false">True size</button><button id="bFields" aria-pressed="false">Magnetic fields: off</button><button id="bSharp" aria-pressed="true">Sharper Earth: on</button><button id="bLens" aria-pressed="false">Lens: clean</button></div><button id="tClose">Close</button></div>
+  <div id="terra" class="sheet" hidden><h2 id="terraName">Terraform</h2><div class="row"><button data-m="live" class="hot">Bring it to life</button><button data-m="freeze">Freeze it</button><button data-m="drown">Drown it</button><button data-m="strip">Strip the air</button><button data-m="undo">As it was</button></div><label><span>Air</span><input type="range" min="0" max="100" data-k="air"></label><label><span>Clouds</span><input type="range" min="0" max="140" data-k="cloud"></label><label><span id="seaName">Sea</span><input type="range" min="0" max="100" data-k="sea"></label><label><span>Ice</span><input type="range" min="0" max="100" data-k="ice"></label><label id="lifeRow"><span>Life</span><input type="range" min="0" max="100" data-k="life"></label><button id="terraClose">Close</button></div>
+  <button id="bDive" hidden>Dive in</button>
+  <button id="bSteer" hidden>Steer the comet</button>
+  <div id="bRocks" hidden><button id="bRock">Land on a rock</button><button id="bThrow">Throw a rock</button></div>
+  <div id="auto"><button id="bLaunch">Launch to orbit</button><button id="bReturn">Return and land</button></div>
+  <div id="stick"><i></i></div>
+  <div id="thr"><span>Throttle</span><i></i></div>
+  <button id="boost">Boost</button>
+  <button id="bBlast" aria-label="Blasters: hold to fire">Blasters</button>
+  <button id="bFire">Meteor</button>
+  <div id="aim" hidden><i></i></div>
+  <div id="count" role="timer" hidden><svg viewBox="0 0 124 124" aria-hidden="true"><circle cx="62" cy="62" r="57"/><circle id="countRing" cx="62" cy="62" r="57" pathLength="100"/></svg><b id="countN"></b><span id="countTo"></span><span id="countOf"></span></div>
+  <div id="integ" hidden>Earth integrity<div><i></i></div></div>
+  <div id="weap" hidden><div id="wrow"><button data-w="laser">Laser</button><button data-w="powerful">Powerful laser</button><button data-w="mega">Mega laser</button><button data-w="cryo">Cryo ray</button><button data-w="arc">Arc</button><button data-w="warhead">Warhead</button><button data-w="cluster">Cluster</button><button data-w="barrage">Barrage</button><button data-w="asteroid" class="on">Asteroid</button><button data-w="meteor">Meteor</button><button data-w="storm">Meteor storm</button><button data-w="comet">Comet</button><button data-w="moon">Rogue moon</button><button data-w="throwmoon">Throw the Moon</button><button data-w="throwmars">Throw Mars</button><button data-w="throwvenus">Throw Venus</button><button data-w="star">Dwarf star</button><button data-w="blackhole">Black hole</button><button data-w="plasma">Plasma orb</button><button data-w="ion">Ion storm</button><button data-w="antimatter">Antimatter</button><button data-w="wing">Strike wing</button><button data-w="dread">Dreadnought</button><button data-w="heal">Healing missile</button><button data-w="shield">Planet shield</button><button data-w="dome">Shield dome</button><button data-w="cracker">Planet cracker</button><button data-w="drill">Drill beam</button><button data-w="slice">Slice in two</button><button data-w="deepfreeze">Freeze to the core</button><button data-w="peel">Peel it open</button><button data-w="burnsky">Burn off the sky</button><button data-w="spinapart">Spin it apart</button><button data-w="throwearth">Throw the Earth</button><button data-w="throwjupiter">Throw Jupiter</button><button data-w="throwstar">Throw a star</button></div><button id="bRebuild">Rebuild Earth</button></div>
+  <div id="menu" hidden>
+    <h2>Live map tiles</h2><p id="menuMsg"></p>
+    <div class="row"><button id="mSat">Satellite + terrain</button><button id="mRoads">Roads + terrain</button></div>
+    <p class="k">3D cities with your own key: <a href="https://developers.google.com/maps/documentation/tile/get-api-key" target="_blank" rel="noopener">get a Google key</a> or <a href="https://cesium.com/ion/tokens" target="_blank" rel="noopener">find your Cesium ion token</a>.</p>
+    <input id="gkey" type="password" placeholder="Google Maps API key" autocomplete="off" spellcheck="false" aria-label="Google Maps API key">
+    <input id="ckey" type="password" placeholder="Cesium ion access token" autocomplete="off" spellcheck="false" aria-label="Cesium ion access token">
+    <div class="row"><button id="mGoogle">Google 3D</button><button id="mCesium">Google 3D via Cesium</button><button id="mForget">Forget keys</button></div>
+    <div class="row" style="margin-top:8px"><button id="mOff">Built-in Earth</button><button id="mClose">Close</button></div>
+    <p class="k" style="margin-bottom:0">Planet, ring and Milky Way maps: <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a>, CC BY 4.0, toned and shaded here. Mars and Moon heights, Earth: NASA. Hills on Mercury and Venus are estimated, most craters on Ceres are made up. Orbits: NASA JPL.</p>
+  </div>
+  <div id="credit"></div>
+</div>
+<div id="map" hidden><div id="mapDrag"></div><div id="mapLabels"></div>
+  <div id="mapTop"><div><b>Star map</b><span id="mapScale"></span></div><button id="mapClose">Close</button></div>
+  <div id="mapCard" hidden><h2 id="mapName"></h2><p id="mapNote"></p><div class="row" id="mapGo"></div></div>
+  <div id="mapLow"><input id="mapFind" list="mapNames" placeholder="Find a star or world" aria-label="Find a star or world" autocomplete="off" spellcheck="false"><datalist id="mapNames"></datalist><div class="seg" id="mapSteps" role="group" aria-label="How far to pull back"><button data-s="9.75">Planets</button><button data-s="14.2">Near stars</button><button data-s="15.9">Bright stars</button><button data-s="18.0">Galaxy</button></div><input id="mapZoom" type="range" min="0" max="1000" value="0" aria-label="Pull back"></div>
+</div>
+<script type="module">import(window.EF_CODE);</script>
+<script>/* keep the files on the device: quick starts, and it works offline (sw.js). Not everywhere allows it; then nothing changes */ try { if ('serviceWorker' in navigator && new URLSearchParams(location.search).get('offline') !== 'off') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}</script>
+</body>
+</html>
