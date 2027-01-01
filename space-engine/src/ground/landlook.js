@@ -104,6 +104,7 @@ export function lookOf(name, s = 1) {
   return {
     uLook: { value: !L || LOOK_OLD ? 0 : W ? 2 : 1 }, // 2: a world without a sea (dryLook)
     uDry: { value: new THREE.Vector4(...(W ? W.mix : [0, 0, 0, 0])) },
+    uMip: { value: 0 },
     uVoN: { value: 0 }, // is this patch near a volcano at work?
     uWide: { value: W ? W.wide : 0 },
     uDryC: { value: new THREE.Vector4(...(W ? W.tone : [1, 1, 1, 1])) },
@@ -130,7 +131,14 @@ uniform vec4 uDry; uniform vec4 uDryC; uniform float uWide, uVoN;
 uniform vec3 uGa, uGb;
 uniform vec2 uGo;
 uniform vec4 uLm[13], uVo[4]; // layer, mean brightness, tile (km), relief
+#ifdef PAINT
+#define MIP 0.0
+#else
+uniform float uMip; // the picture is finer than the pixels the world is drawn in (tsr.js)
+#define MIP uMip
+#endif
 float gAsh=0.0; // black ground round a volcano
+float gRel=0.0; // the whole relief at the end of landLook or dryLook, km
 float gBump; // the relief of what was looked up last, km
 // one material on a flat map, at two sizes that follow the distance; each changes its size only while it does not show.
 // most: it is never drawn larger than 2^most times its true size, or grass would turn into leaves as large as houses
@@ -138,8 +146,8 @@ vec4 part(vec4 M, vec2 q, float dist, float most){
   float l=clamp(log2(dist/(M.z*1.7)),0.0,most), a=2.0*floor(l*0.5+0.5), b=2.0*floor(l*0.5)+1.0, w=smoothstep(0.35,0.65,1.0-abs(l-a)), sa=M.z*exp2(a), sb=M.z*exp2(b);
   vec4 c=vec4(0.0);
   gBump=0.0;
-  if(w>0.0){ vec4 t=texture(tGround,vec3(q/sa,M.x)); c+=t*w; gBump+=t.a*sa*w; }
-  if(w<1.0){ vec4 t=texture(tGround,vec3(vec2(0.8*q.x-0.6*q.y,0.6*q.x+0.8*q.y)/sb+0.37,M.x)); c+=t*(1.0-w); gBump+=t.a*sb*(1.0-w); }
+  if(w>0.0){ vec4 t=texture(tGround,vec3(q/sa,M.x),MIP); c+=t*w; gBump+=t.a*sa*w; }
+  if(w<1.0){ vec4 t=texture(tGround,vec3(vec2(0.8*q.x-0.6*q.y,0.6*q.x+0.8*q.y)/sb+0.37,M.x),MIP); c+=t*(1.0-w); gBump+=t.a*sb*(1.0-w); }
   gBump*=M.w;
   c.rgb=pow(c.rgb,vec3(2.2));
   return c;
@@ -148,8 +156,8 @@ vec4 part(vec4 M, vec2 q, float dist, float most){
 vec4 above(vec4 M, vec2 q, float s){
   vec4 c=vec4(0.0);
   s=smoothstep(0.47,0.53,s);
-  if(s<1.0) c+=texture(tGround,vec3(q/M.z,M.x))*(1.0-s);
-  if(s>0.0) c+=texture(tGround,vec3(vec2(-0.6*q.x-0.8*q.y,0.8*q.x-0.6*q.y)/M.z+0.23,M.x))*s;
+  if(s<1.0) c+=texture(tGround,vec3(q/M.z,M.x),MIP)*(1.0-s);
+  if(s>0.0) c+=texture(tGround,vec3(vec2(-0.6*q.x-0.8*q.y,0.8*q.x-0.6*q.y)/M.z+0.23,M.x),MIP)*s;
   gBump=c.a*M.z*M.w;
   c.rgb=pow(c.rgb,vec3(2.2));
   return c;
@@ -264,6 +272,7 @@ void landLook(vec3 up, vec3 N, vec3 lp, vec3 wp, vec2 q, float h, vec3 sat, floa
   float k=1.0-beach;
   alb=mix(alb,c.rgb,k);
   ao=mix(1.0,0.66+0.5*c.a,k);
+  gRel=bump;
   vec3 dpx=dFdx(lp), dpy=dFdy(lp), r1=cross(dpy,N), r2=cross(N,dpx);
   float dj=dot(dpx,r1), wall=smoothstep(0.35,0.12,abs(dj)/max(length(cross(dpx,dpy)),1e-20));
   vec3 g=dFdx(bump)*r1+dFdy(bump)*r2;
@@ -329,6 +338,7 @@ void dryLook(vec3 up, vec3 N, vec3 lp, vec3 wp, vec2 q, float h, vec3 sat, float
   c.rgb*=0.80+0.26*n2+0.14*n3;
   alb=c.rgb;
   ao=0.70+0.46*c.a;
+  gRel=bump;
   vec3 dpx=dFdx(lp), dpy=dFdy(lp), r1=cross(dpy,N), r2=cross(N,dpx);
   float dj=dot(dpx,r1), wall=smoothstep(0.35,0.12,abs(dj)/max(length(cross(dpx,dpy)),1e-20));
   vec3 g=dFdx(bump)*r1+dFdy(bump)*r2;

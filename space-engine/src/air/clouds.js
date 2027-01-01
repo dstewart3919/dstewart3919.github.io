@@ -4,7 +4,8 @@
    Same weather as everywhere else (weather.js): cover, wind, gaps over hits, and the shadows on the ground all agree.
    The light: each point asks how much cloud lies between it and the sun. Thick parts go grey underneath, thin edges
    glow when the sun is behind them. */
-import { CLOUDS_MANY } from '../engine/settings.js';
+import { CLOUDS_MANY, SKIES_ALL } from '../engine/settings.js';
+import * as Map_ from './cloudmap.js';
 import { WEATHER_GLSL } from './weather.js';
 import { R, MOBILE } from '../engine/world.js';
 import { LIGHT_GLSL } from '../engine/light.js';
@@ -14,7 +15,7 @@ import { LIGHT_GLSL } from '../engine/light.js';
 const MANY = CLOUDS_MANY,
   FEW = 0.5;
 
-const NC = MOBILE ? 26 : 44,
+const NC = SKIES_ALL ? (MOBILE ? 26 : 44) : MOBILE ? 21 : 36, // (v124: fewer, as they only lie where there is cloud)
   NS = MOBILE ? 3 : 4;
 
 export const CLOUD_FS = `
@@ -23,6 +24,7 @@ uniform sampler2D tDepth, tFire;
 ${WEATHER_GLSL}
 uniform vec3 uEye, uSun, uCamX, uCamY, uCamZ; uniform float uLogFar; uniform vec3 uMoon; varying vec2 vUv;
 ${LIGHT_GLSL}
+${Map_.GLSL}
 const float R=${R}.0, RC0=${R + 2.5}, RC1=${R + 9.5};
 vec2 rsi(vec3 o, vec3 d, float r){
   float b=dot(o,d), c=dot(o,o)-r*r, h=b*b-c;
@@ -58,6 +60,24 @@ void main(){
   float eR=length(uEye), tca=-dot(uEye,rd);
   vec2 g0=rsi(uEye,rd,RC1);
   vec3 hp=normalize(uEye+rd*(g0.x>0.0 && g0.x<1e8 ? g0.x : g0.y>0.0 && g0.y<1e8 ? min(g0.y,tScene) : max(tca,0.0)));
+  // cloudmap.js: from this ray's first cloud to its last, or nothing at all
+  float cz=-tca/eR, sz=sqrt(max(1.0-cz*cz,1e-9)), cutA=0.0, cutB=1e9;
+  bool map_=uCmOn>0.5;
+  if(map_){
+    vec2 in_=rsi(uEye,rd,RC0);
+    float tA=max(g0.x,0.0), tB=g0.y;
+    if(in_.x>0.0) tB=min(tB,in_.x);
+    else if(in_.y>0.0 && in_.y<1e8) tA=max(tA,in_.y);
+    tB=min(min(tB,tScene),tA+320.0);
+    if(tB<=tA || g0.y<=0.0) return;
+    gCx=atan(dot(rd,uCmY),dot(rd,uCmX))/uCmA.y+0.5;
+    float aA=atan(tA*sz,eR+tA*cz), aB=atan(tB*sz,eR+tB*cz);
+    vec2 k=textureLod(tCk,vec2(gCx,cmU(aA)),0.0).xy;
+    if(k.x>cmU(aB) || k.y<0.0) return;
+    float a1=uCmA.z+(uCmA.w-uCmA.z)*k.x*k.x, a2=uCmA.z+(uCmA.w-uCmA.z)*k.y*k.y, s1=sz*cos(a1)-cz*sin(a1), s2=sz*cos(a2)-cz*sin(a2);
+    if(a1>aA && s1>0.0) cutA=eR*sin(a1)/s1;
+    if(a2<aB && s2>0.0) cutB=eR*sin(a2)/s2;
+  }
   Wx w=wxAt(hp);
   if(w.lift>3.0 && eR>RC1+w.lift){ g0=rsi(uEye,rd,RC1+w.lift); if(g0.x>0.0 && g0.x<1e8){ hp=normalize(uEye+rd*g0.x); w=wxAt(hp); } }
   float c0=RC0+w.lift*0.8, c1=RC1+w.lift+w.pile*w.pile*min(26.0,uWmax*0.2); vec3 wv=wind(hp); vec2 o=rsi(uEye,rd,c1), in_=rsi(uEye,rd,c0);
@@ -67,6 +87,11 @@ void main(){
   vec2 gd=rsi(uEye,rd,R); float thin=(1.0-0.8*burnt)*(gd.x>0.0 && tScene<1e8 && tScene>gd.x+70.0 ? 0.25 : 1.0);
   float tA=max(o.x,0.0), tB=o.y; if(in_.x>0.0) tB=min(tB,in_.x); else if(in_.y>0.0 && in_.x<=0.0 && in_.y<1e8) tA=max(tA,in_.y);
   tB=min(min(tB,tScene),tA+max(320.0,(c1-c0)*5.0)); if(!(tB>tA && o.y>0.0)) return;
+  if(map_){
+    tA=max(tA,cutA);
+    tB=min(tB,cutB);
+    if(tB<=tA) return;
+  }
   gFar=smoothstep(60.0,900.0,eR-R); vec2 pre=cloudPre(hp,w); float relief=1.0;
   if(gFar>0.01){
     float here=cloudQuick(hp,wv,w,pre);
@@ -81,7 +106,7 @@ void main(){
     if(float(i)>=nc) break;
     float x=(float(i)+jit)/nc, t=tA+(tB-tA)*pow(x,pw), dt=(tB-tA)*pw*pow(max(x,0.02),pw-1.0)/nc;
     vec3 p=uEye+rd*t;
-    float c=cloudQuick(normalize(p),wv,w,pre)*thin;
+    float c=(map_ ? textureLod(tCm,vec2(gCx,cmU(atan(t*sz,eR+t*cz))),0.0).r : cloudQuick(normalize(p),wv,w,pre))*thin;
     if(c<0.1) continue;
     float fine=(1.0-smoothstep(25.0,110.0,t))*(1.0-gFar), d=dens(p,c,c0,c1,fine);
     if(d<0.008) continue;
@@ -95,7 +120,7 @@ void main(){
     float beam=exp(-1.9*od), deep=exp(-0.42*od), sh=mix(0.70*beam*ph+0.30*deep,0.62,gFar), pow_=mix(1.0,1.0-0.55*exp(-d*3.2-od*0.8),0.7*(1.0-gFar)*smoothstep(0.95,0.2,mu));   // edges facing you look darker than folds, unless the sun is behind them
     vec3 day=smoothstep(-0.1,0.12,sm)*sunAt(p,uSun); vec3 sun=mix(vec3(1.0,0.4,0.16),vec3(1.0,0.97,0.93),smoothstep(-0.02,0.3,sm));
     vec3 amb=mix(mix(vec3(0.085,0.112,0.165),vec3(0.20,0.265,0.37),h),vec3(0.13,0.18,0.25),gFar);
-    vec3 lit=sun*(0.05+sh*1.25*pow_)*mix(1.12,1.5,gFar)*day+amb*day+vec3(0.62,0.76,1.0)*(0.004+0.022*max(dot(up,uMoon),0.0)*(0.3+0.7*h))*(1.0-day);
+    vec3 lit=sun*(0.05+sh*1.25*pow_)*mix(1.12,1.5,gFar)*day+amb*day*mix(smoothstep(-0.10,0.25,sm)*day,vec3(1.0),smoothstep(0.1,0.3,sm))+vec3(0.62,0.76,1.0)*(0.004+0.022*max(dot(up,uMoon),0.0)*(0.3+0.7*h))*(1.0-day);
     lit=mix(lit,lit*vec3(0.34,0.29,0.26),ash*0.75)+vec3(0.9,0.28,0.05)*burnt*0.25;
     lit*=relief;
     float a=1.0-exp(-d*dt*soft/thick);

@@ -18,6 +18,7 @@ import * as Belt from '../worlds/belt.js';
 import * as Storms from '../air/storms.js';
 import * as Comet from '../worlds/comet.js';
 import * as Star from '../sun/star.js';
+import { finest } from '../picture/tsr.js';
 import { cloud as stormCloud } from '../air/skyglow.js';
 import * as Swift from '../jump/swift.js';
 import * as Neb from '../deep/nebula.js';
@@ -165,11 +166,11 @@ front.add(Wx.hull, ...Blasters.meshes);
 export const snow = makeSnow();
 front.add(snow.mesh);
 
-export const fx = { sunAngR: 0.04, rays: 1, flare: 1, heat: 0, exposure: 1 };
+export const fx = { sunAngR: 0.04, rays: 1, flare: 1, heat: 0, exposure: 1, settle: 0 };
 export let fov = 58;
 
 export function resize() {
-  const dpr = Math.min(devicePixelRatio || 1, MOBILE ? 1.25 : 1.5) * play.scale,
+  const dpr = Math.min(devicePixelRatio || 1, finest) * play.scale,
     w = innerWidth,
     h = innerHeight;
   renderer.setPixelRatio(dpr);

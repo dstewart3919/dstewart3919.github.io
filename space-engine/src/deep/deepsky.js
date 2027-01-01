@@ -10,8 +10,9 @@
    Lengths in here are in units of the place's own radius (deepR or R in worlds.js). All are shrunk, as the nebula is,
    so that they can be crossed in minutes; real ones are light years across. gasAt() is the same shape without the fine
    noise, for the ship (drag, glow: feelgas in ship.js). */
+import * as Grain from '../picture/grain.js';
 import * as THREE from 'three';
-import { MOBILE, V3, eye, state, V4 } from '../engine/world.js';
+import { MOBILE, V3, eye, state, V4, swap } from '../engine/world.js';
 import { W } from '../air/weather.js';
 import * as BH from './blackhole.js';
 
@@ -19,6 +20,7 @@ const S4 = () => [0, 1, 2, 3].map(() => V4()),
   C4 = () => [0, 1, 2, 3].map(() => new V3());
 
 export const U = {
+  ...Grain.U,
   tNoise: { value: W.tNoise.value },
   uO: { value: new V3() },
   uX: { value: new V3() },
@@ -46,8 +48,8 @@ varying vec2 vUv;
 float nz(vec3 p){
   return texture(tNoise,p).r;
 }
-float ign(){
-  return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
+${Grain.GLSL}float ign(){
+  return grain();
 }
 float fb(vec3 p){ return nz(p)*0.5+nz(p*2.17+0.31)*0.3+nz(p*4.9+0.77)*0.2; } float rg(float n){ n=1.0-abs(n*2.0-1.0); return n*n; }
 float bump(float x){ return exp(-x*x); }\n`;
@@ -188,7 +190,7 @@ void main(){
     float t0=max(-b-h,0.0), ts=solid(uO,rd);
     t1=-b+h;
     if(ts>0.0) t1=min(t1,ts);
-    const int NS=${MOBILE ? 60 : 96};
+    const int NS=${Grain.steps(MOBILE ? 60 : 96)};
     float dt=(t1-t0)/float(NS), t=t0+dt*ign();
     for(int i=0;i<NS;i++){
       if(T<0.003) break; // nothing behind this shows
@@ -212,6 +214,13 @@ void main(){
 
 export const FS = {};
 for (const k in GAS) FS[k] = HEAD + GAS[k] + MAIN;
+
+// hard edges: in flight the moving grain shows on them as specks. The still one, and all the steps
+FS.pillars = swap(
+  swap(FS.pillars, 'return grain();', 'return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));'),
+  /const int NS=\d+;/,
+  `const int NS=${MOBILE ? 60 : 96};`,
+);
 
 /* the stars of each place: where (own units), how bright, what colour. The ship is lit from the first */
 const STARS = {

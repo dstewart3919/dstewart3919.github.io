@@ -266,9 +266,11 @@ export function makeFire(airless = false) {
           sz = 0,
           cnt = 0;
         const ch = [];
+        const mark = (this.mark ||= new Uint8Array(N)).fill(0);
         for (let k = 0; k < N; k++)
           if (this.melt[k] - this.shown[k] >= FLUSH || (this.melt[k] > this.shown[k] && this.f[k] < 0.05)) {
             this.shown[k] = this.melt[k];
+            mark[k] = 1;
             const j = (k / W) | 0,
               i = k - j * W,
               la = ((j + 0.5) / H - 0.5) * Math.PI,
@@ -291,7 +293,7 @@ export function makeFire(airless = false) {
           sz /= l;
           let far = 1;
           for (let q = 0; q < ch.length; q += 3) far = Math.min(far, ch[q] * sx + ch[q + 1] * sy + ch[q + 2] * sz);
-          this.onMelt({ x: sx, y: sy, z: sz }, Math.acos(clamp(far, -1, 1)) + 0.04);
+          this.onMelt({ x: sx, y: sy, z: sz }, Math.acos(clamp(far, -1, 1)) + 0.04, mark);
         }
       }
     },

@@ -1,7 +1,7 @@
 /* Space Engine: take off, fly to space, come back, and blow worlds up. This file only starts it; src/README.md says
    where everything is. */
 import * as THREE from 'three';
-import { eye, state } from './engine/world.js';
+import { eye, loadTex, state } from './engine/world.js';
 import { EARTH, MOON, WORLDS, setup as setupWorlds } from './worlds/worlds.js';
 import * as Orbs from './worlds/orbs.js';
 import * as Sun from './sun/sun.js';
@@ -20,7 +20,7 @@ import { setMode } from './game/panels.js';
 import { testHooks } from './game/hooks.js';
 import { frame, render } from './game/draw.js';
 import { step } from './game/step.js';
-import { nextFrame } from './engine/maps.js';
+import { Chip, feed, nextFrame } from './engine/maps.js';
 import { rest } from './ground/atlas.js';
 
 async function start() {
@@ -34,6 +34,7 @@ async function start() {
       tick();
       await nextFrame();
     };
+  Chip.r = renderer;
   try {
     setupWorlds({ renderer, scene: world, end: makeDestroy, warm: w => warmWorld(w) });
     const got = Promise.all([EARTH.raise(tick), Sun.init(tick), Ship.init(tick), Orbs.init()]);
@@ -45,6 +46,7 @@ async function start() {
       Ship.bendAt(c);
       return true;
     };
+    Post.shipBox = c => (Ship.inside ? Post.ALL : Ship.box(c));
     Post.init(renderer, null);
     resize();
     /* the shaders need no pictures: they are built while those come in. The ground's four are drawn once as well, the
@@ -95,12 +97,15 @@ async function start() {
     ),
   );
   window.__ef.warm.then(() => {
-    new THREE.TextureLoader().load('assets/milkyway.webp', t => {
-      t.generateMipmaps = false;
-      t.minFilter = THREE.LinearFilter;
-      t.wrapS = THREE.RepeatWrapping;
-      sky.material.uniforms.tMw.value = play.milky = t;
-    });
+    loadTex('assets/milkyway.webp')
+      .then(t => {
+        t.generateMipmaps = false;
+        t.minFilter = THREE.LinearFilter;
+        t.wrapS = THREE.RepeatWrapping;
+        return feed(renderer, t);
+      })
+      .then(t => (sky.material.uniforms.tMw.value = play.milky = t))
+      .catch(e => console.warn('milky way', e));
     if (!MANUAL)
       setTimeout(
         () =>

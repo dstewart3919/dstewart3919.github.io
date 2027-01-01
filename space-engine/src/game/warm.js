@@ -1,4 +1,6 @@
 /* Building shaders before they are needed, so that nothing stalls when it first appears. */
+import { Budget } from '../engine/budget.js';
+import * as Guns from '../ship/blaster.js';
 import { practice as digFirst } from '../ground/fields.js';
 import * as THREE from 'three';
 import { LATE, state } from '../engine/world.js';
@@ -149,6 +151,7 @@ export async function firstLook(scenes, w, dressed = true) {
     });
   for (const m of [
     ...(w.ground.slim || []),
+    ...(w.ground.paint ? [w.ground.paint] : []),
     w.ground.quick,
     w.ground.material,
     ...(w.Surf ? [w.Surf.material] : []),
@@ -208,20 +211,34 @@ addEventListener(
   { capture: true, passive: true },
 );
 
-const still = () =>
-  performance.now() - lastInput > 2000 &&
+const still = (ms = 2000) =>
+  performance.now() - lastInput > ms &&
   !Galaxy.Map.on &&
   (state.mode === 'flight'
-    ? Ship.landed && !Ship.auto
+    ? !Ship.auto && (Ship.landed || (Ship.speed < 0.005 && !(Ship.throttle > 0.01)))
     : (() => {
         const h = here();
         return !h.awake || (h.state.phase === 'alive' && !h.end.busy && state.shake < 0.02);
       })());
 
+/** so far up that the picture hardly moves */
+const high = () => state.mode === 'flight' && Ship.alt > 150;
+
+/* v115: low over a world and under way nothing is built any more, for that world neither. Its 116 shaders came one by
+   one in the first minutes of flight, each holding the picture for a moment: a jolt every second or so, which nobody
+   saw who was standing still. What flying itself and the ship's own guns need comes first, right after the start; the
+   rest when you stand, hover, look on from strike view, are high up, or while a jump is plotted */
 const calm = w =>
+  !window.__efHold &&
   !Jump.on &&
   !document.hidden &&
-  (Jump.wait ? Jump.wait === w : state.primeAlways || still() || (!!w && (w === Ship.at || w === Ship.goal())));
+  (Jump.wait
+    ? Jump.wait === w || !!(w && w.first)
+    : state.primeAlways ||
+      still(w && w.first ? 600 : 2000) ||
+      (!!w && ((w === Ship.at && (high() || TESTS())) || (w !== Ship.at && w === Ship.goal()))));
+
+const TESTS = () => MANUAL && !window.__efPace; // tests step by themselves and wait for all of it
 
 const pause = async w => {
   while (!calm(w)) await new Promise(f => setTimeout(f, 200));
@@ -248,10 +265,76 @@ export async function warmUp(w, all, early = false) {
   }
 } // early: only the shaders. kitted: nothing is left to build for it
 
+/** what flying needs, with nothing shot at yet: engines, dust, the sound barrier, re-entry, the sea beside the ship,
+    the passes of the picture; and what the ship's own guns throw up. First of all, straight after the start */
+async function forFlight(w, rt, cam, nap) {
+  {
+    const sc = new THREE.Scene();
+    sc.add(new THREE.DirectionalLight());
+    for (const m of [Trails.mesh, Wash.mesh]) {
+      const q = new THREE.Mesh(m.geometry, m.material);
+      q.frustumCulled = false;
+      sc.add(q);
+    }
+    const t = renderer.getRenderTarget();
+    renderer.setRenderTarget(rt);
+    renderer.render(sc, cam);
+    renderer.setRenderTarget(t);
+    await nap();
+  }
+  await Ship.warm(renderer, cam, rt);
+  await nap();
+  {
+    const was = renderer.getRenderTarget();
+    Post.warm(rt);
+    Sun.bake(renderer, true);
+    renderer.setRenderTarget(was);
+    await nap();
+  }
+  {
+    const g = new THREE.Group(),
+      again = [];
+    for (const m of [...w.end.small(), ...Guns.meshes, ...w.end.group.children.filter(o => o.name === 'skyglow')]) {
+      const o = m.isPoints ? new THREE.Points(m.geometry, m.material) : new THREE.Mesh(m.geometry, m.material);
+      o.layers.mask = m.layers.mask;
+      g.add(o);
+      again.push(o);
+    }
+    await buildAll([g], rt, cam);
+    const sc = new THREE.Scene(),
+      all = new THREE.PerspectiveCamera().copy(cam);
+    all.layers.enableAll();
+    for (const o of again) {
+      o.frustumCulled = false;
+      const late = o.layers.isEnabled(LATE.LAYER) && !o.layers.isEnabled(0);
+      const lamp = new THREE.DirectionalLight();
+      sc.add(o);
+      if (!late) sc.add(lamp);
+      const t = renderer.getRenderTarget();
+      renderer.setRenderTarget(rt);
+      renderer.render(sc, all);
+      renderer.setRenderTarget(t);
+      sc.remove(o, lamp);
+      await nap();
+    }
+    w.Lava.warm(renderer);
+    await nap();
+  }
+  await digFirst(nap);
+  if (w.Surf) {
+    // its film is made by the worker
+    for (let i = 0; i < 60 && !w.Surf.material.uniforms.tWa.value; i++) await new Promise(f => setTimeout(f, 100));
+    w.Surf.warm(renderer);
+    await nap();
+  }
+}
+
 async function warmParts(w, all, early) {
+  let urgent = all; // what flying needs: done without waiting for a quiet moment
   const nap = async () => {
       await breathe();
-      if (!all) await pause(w);
+      if (!urgent) await pause(w);
+      if (!still(600)) await Budget.turn('shader');
     },
     rt = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType });
   rt.depthTexture = new THREE.DepthTexture(8, 8);
@@ -259,6 +342,11 @@ async function warmParts(w, all, early) {
   const cam = new THREE.PerspectiveCamera(50, 1, 0.01, camera.far);
   cam.position.z = 5;
   cam.updateMatrixWorld();
+  if (all) {
+    await forFlight(w, rt, cam, nap);
+    urgent = false;
+    await pause(w);
+  }
   if (!all) await pause(w); // a world you are jumping to: now, while the jump is plotted. One built ahead of need: at the next quiet moment
   {
     const sc = new THREE.Scene(),
@@ -317,18 +405,6 @@ async function warmParts(w, all, early) {
     }
   }
   if (all) {
-    const sc = new THREE.Scene();
-    sc.add(new THREE.DirectionalLight());
-    for (const m of [Trails.mesh, Wash.mesh]) {
-      const q = new THREE.Mesh(m.geometry, m.material);
-      q.frustumCulled = false;
-      sc.add(q);
-    }
-    const t = renderer.getRenderTarget();
-    renderer.setRenderTarget(rt);
-    renderer.render(sc, cam);
-    renderer.setRenderTarget(t);
-    await nap();
     const k = new THREE.Scene(),
       all_ = new THREE.PerspectiveCamera().copy(cam);
     all_.layers.enableAll();
@@ -340,6 +416,7 @@ async function warmParts(w, all, early) {
       (m.layers.isEnabled(LATE.LAYER) ? k : sunny).add(q);
       return q;
     });
+    const t = renderer.getRenderTarget();
     renderer.setRenderTarget(rt);
     const b = Promise.all([renderer.compileAsync(k, all_), renderer.compileAsync(sunny, all_)]);
     renderer.setRenderTarget(t);
@@ -358,14 +435,7 @@ async function warmParts(w, all, early) {
       q.visible = false;
       await nap();
     }
-    const was = renderer.getRenderTarget();
-    Post.warm(rt);
-    Sun.bake(renderer, true);
-    renderer.setRenderTarget(was);
-    await nap();
   }
-  if (all) await Ship.warm(renderer, cam, rt);
-  if (all) await digFirst(nap);
   rt.dispose();
 }
 
@@ -383,6 +453,7 @@ export async function fitOut(w, early = false) {
     g = new THREE.PlaneGeometry(1, 1),
     L = [
       ...(w.ground.slim || []),
+      ...(w.ground.paint ? [w.ground.paint] : []),
       w.ground.material,
       w.ground.quick,
       ...(w.Surf ? [w.Surf.material, w.Surf.below, w.Surf.fx.Spume.mesh.material] : []),

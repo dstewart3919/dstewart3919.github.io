@@ -1,4 +1,6 @@
 /* window.__ef: what the tests and the browser's console can reach. */
+import { Predator } from '../engine/predator.js';
+import { Budget } from '../engine/budget.js';
 import { makeBookmarks } from '../engine/bookmarks.js';
 import { noiseInfo } from '../engine/noise.js';
 import { squashInfo, _test as squashTest } from '../engine/squash.js';
@@ -37,6 +39,8 @@ import * as Shed from '../ship/shed.js';
 import * as Swift from '../jump/swift.js';
 import * as Neb from '../deep/nebula.js';
 import { Light } from '../engine/light.js';
+import * as LandCache from '../ground/landcache.js';
+import * as LandShade from '../ground/landshade.js';
 import { Clock, share } from '../worlds/clock.js';
 import { Scope } from '../ui/scope.js';
 import * as Stars from '../worlds/stars.js';
@@ -142,9 +146,17 @@ export function testHooks() {
       Ship.snapCamera();
     },
     step(n = 1, dt = 1 / 60) {
-      for (let i = 0; i < n; i++) step(dt);
+      for (let i = 0; i < n; i++) {
+        step(dt);
+        Budget.serve();
+      }
     },
     render,
+    Budget,
+    LandShade,
+    LandCache,
+    Predator,
+    report: () => Predator.report(state), // every system in its own words
     settle: () => {
       WORLDS.forEach(w => w.track());
       made().forEach(w => w.ground.settle());

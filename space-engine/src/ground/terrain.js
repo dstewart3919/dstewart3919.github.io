@@ -2,6 +2,7 @@
 // terrain patches that refines as the camera gets closer.
 // Heights come from a NASA elevation map plus fractal detail; colour from NASA Blue Marble imagery,
 // with close-up ground materials made in the parallax texture tool.
+import { Budget } from '../engine/budget.js';
 import { NYC_WATER } from './nycwater.js';
 import { groundShaders, NCR, NT, NICE } from './terrain_shader.js';
 import * as THREE from 'three';
@@ -13,6 +14,8 @@ import { makeHeight, patchIndex, FACES, SEG } from './height.js';
 import { makeFields, fieldUniforms, setCard } from './fields.js';
 import { makeJobs } from './groundjobs.js';
 import { lookOf } from './landlook.js';
+import { makeLandShade, uniforms as shadeUniforms } from './landshade.js';
+import { makeLandCache, painter, uniforms as keptUniforms, Tiles } from './landcache.js';
 import { readRivers } from './rivers.js';
 import { squashSoon } from '../engine/squash.js';
 import { heights, feed, nextFrame } from '../engine/maps.js';
@@ -36,6 +39,7 @@ import {
   LOG_PARS_F,
   LOG_F,
   swap,
+  twin,
   V4,
 } from '../engine/world.js';
 
@@ -110,9 +114,60 @@ export function makeTerrain(B, cfg) {
   function altitude(p) {
     const r = p.length(),
       wall = r < R + 60 ? Deform.inTunnel(p) : -1;
+    room = 1e9;
     if (wall >= 0) return wall;
     _g.copy(p).divideScalar(r);
-    return r - R - groundAt(_g);
+    const h = r - R,
+      n = h < 60 && !sub && !surface ? sheets(_g) : 0;
+    if (!n) return h - groundAt(_g);
+    if (n < 3 || h > (sheet[1] + sheet[2]) / 2) return h - sheet[n < 3 ? 0 : 2];
+    room = sheet[1] - h; // a roof over it
+    return h - sheet[0];
+  }
+  /** how far the last point altitude() was asked about is below a roof of rock, km. 1e9: open sky */
+  let room = 1e9;
+  const sheet = [0, 0, 0],
+    _sg = { h: 0, cut: 0, burn: 0 },
+    MANY = 28;
+  /** the ground over and under a place, where walls hang over (deform.js: undercut): how high its floor is, the roof of
+      the hollow, and the ground on top. Gives how many there are: 1 or 3, or 0 where nothing has been moved */
+  function sheets(d) {
+    let c = null;
+    for (const q of Deform.grid[Deform.cellOf(d.x, d.y, d.z)])
+      if (q.lean && q.r > 12 && !q.sea && (!c || q.depth > c.depth) && Math.hypot(d.x - q.x, d.y - q.y, d.z - q.z) < q.a * 1.9) c = q;
+    if (!c) return 0;
+    const ax = d.x - c.x,
+      ay = d.y - c.y,
+      az = d.z - c.z,
+      l = Math.sqrt(ax * ax + ay * ay + az * az),
+      most = Math.min(l, c.lean * c.a);
+    if (l < 1e-9) return 0;
+    let n = 0,
+      was = 0,
+      hw = 0,
+      any = false;
+    // along the line from the middle of the hole: where does ground that was born further in stand now?
+    for (let i = 0; i <= MANY; i++) {
+      const s = -most * (1 - i / MANY), // measured from d, radii of the world
+        x = d.x + (ax / l) * s,
+        y = d.y + (ay / l) * s,
+        z = d.z + (az / l) * s,
+        il = 1 / Math.sqrt(x * x + y * y + z * z),
+        g = H.sampleGround(x * il, y * il, z * il, 0.008, _sg),
+        at = s + (g.lx * ax + g.ly * ay + g.lz * az) / (l * R),
+        h = Math.max(g.h, g.wet ? 0 : -1e9);
+      if (g.lx || g.ly || g.lz) any = true;
+      if (i && was < 0 !== at < 0 && n < 3) sheet[n++] = hw + ((h - hw) * was) / (was - at || 1);
+      was = at;
+      hw = h;
+    }
+    if (!any) return 0;
+    if (n === 2) n = 1;
+    if (!n) {
+      sheet[0] = hw;
+      n = 1;
+    }
+    return n;
   }
 
   /* ---------- material ---------- */
@@ -181,6 +236,11 @@ export function makeTerrain(B, cfg) {
     uTe: { value: new THREE.Vector4(-1e4, 0, 0, 0) },
     uOff: { value: new V3() },
     uEyeUp: { value: new V3() },
+    ...shadeUniforms(),
+    ...keptUniforms(),
+    uSk: { value: V4() },
+    uSu: { value: new V3() },
+    uSv: { value: new V3() },
     uTime: { value: 0 },
     uCrack: { value: 0 },
     uHeave: { value: 0 },
@@ -244,8 +304,8 @@ export function makeTerrain(B, cfg) {
   const slim = state.groundAll
     ? null
     : [material, quick].map(m => {
-        const q = m.clone();
-        q.uniforms = U;
+        const q = twin(m);
+        q.vertexShader = '#define CLEAN\n' + m.vertexShader;
         q.fragmentShader = '#define CLEAN\n' + m.fragmentShader;
         return q;
       });
@@ -275,13 +335,17 @@ export function makeTerrain(B, cfg) {
     U.uTe.value.x < -9000 &&
     U.uTe.value.y <= 0.001 &&
     state.phase === 'alive';
-  let pristine = false;
+  let pristine = false,
+    took = 0; // patches that have come in, ever
 
   /* ---------- patches ---------- */
   const group = new THREE.Group();
   group.scale.setScalar(B.s);
   const _a = new V3(),
-    index = new THREE.BufferAttribute(patchIndex(), 1); // every patch has the same triangles, so they share one list
+    _lw = new V3(),
+    // every patch has the same triangles, so they share the lists: with all its points, every 2nd, 4th and 8th
+    lists = [1, 2, 4, 8].map(s => new THREE.BufferAttribute(patchIndex(s), 1)),
+    index = lists[0];
   const P = 64; // detail textures repeat every 64 km / integer scales
   class Node {
     constructor(face, level, a, b, parent) {
@@ -293,6 +357,10 @@ export function makeTerrain(B, cfg) {
       this.parent = parent;
       this.children = null;
       this.mesh = null;
+      this.tile = this.tile2 = -1; // the pictures of its normals and heights (landcache.js)
+      this.off = null;
+      this.morph = 0;
+      this.step = 0;
       this.hills = 0; // made fine only to show a small hole: its hills are no finer than those round it, or it would stand out as a square
       this.queued = false;
       this.job = 0; // job: the number of the work under way for it in the worker
@@ -322,11 +390,15 @@ export function makeTerrain(B, cfg) {
     build() {
       this.job = 0;
       this.dirty = false;
+      this.rev = Fire.meltRev;
       this.take(H.patch(this.order));
     }
     /** have the worker make it. Until it comes the old ground, or the coarser patch above it, stays in view */
     ask() {
       const job = (this.job = ++asked);
+      this.rev = Fire.meltRev;
+      if (this.mesh) stats.again++;
+      else stats.fresh++;
       this.dirty = false;
       Jobs.run(
         'patch',
@@ -348,13 +420,33 @@ export function makeTerrain(B, cfg) {
     }
     drop() {
       const g = this.mesh.geometry;
+      g.setIndex(index);
+      Tiles.give(this.tile);
+      Tiles.give(this.tile2);
+      this.tile = this.tile2 = -1;
+      if (pool.length < POOL) {
+        g.free = tick;
+        pool.push(g);
+        return;
+      }
       g.setIndex(null);
       g.dispose();
     } // the shared list must outlive it
     take(p) {
       const C = this.center,
-        geo = new THREE.BufferGeometry(),
-        put = (k, a, n) => geo.setAttribute(k, new THREE.BufferAttribute(a, n));
+        // its lists on the graphics card are used again, once no picture under way needs them
+        old = pool.length && pool[0].free < tick - 3 ? pool.shift() : null,
+        geo = old || new THREE.BufferGeometry(),
+        put = (k, a, n) => {
+          if (!old) return geo.setAttribute(k, new THREE.BufferAttribute(a, n));
+          const q = geo.attributes[k];
+          q.array = a;
+          q.needsUpdate = true;
+        };
+      if (old) {
+        stats.reused++;
+        geo.clearGroups();
+      }
       put('position', p.pos, 3);
       put('normal', p.nor, 3);
       put('uv', p.uv, 2);
@@ -362,13 +454,31 @@ export function makeTerrain(B, cfg) {
       put('aCut', p.aCut, 1);
       put('aBurn', p.aBurn, 1);
       if (B.Surf) put('aS', p.aS, 1);
-      geo.setIndex(index);
+      if (!cfg.gas) put('aMo', p.aMo, 1);
+      if (!old) geo.setIndex(index);
+      this.base = [0, SEG, (SEG + 1) * SEG, (SEG + 1) * (SEG + 1) - 1].map(
+        k => Math.hypot(p.pos[k * 3] + C.x, p.pos[k * 3 + 1] + C.y, p.pos[k * 3 + 2] + C.z) - R,
+      ); // how high its corners stand
+      // how deep the ground is cut there
+      this.open = Math.min(p.aCut[0], p.aCut[SEG], p.aCut[(SEG + 1) * SEG], p.aCut[(SEG + 1) * (SEG + 1) - 1]);
+      this.sk = null;
+      if (this.rev !== Fire.meltRev) this.sk = this.low();
       geo.boundingSphere = new THREE.Sphere(new V3(), p.far + (cfg.gas ? 2400 : 0)); // a giant's clouds heave (gasfx.js)
       this.hi = p.hi;
+      took++;
+      this.fresh = true;
       this.far = p.far;
       lowest = Math.min(lowest, p.lo);
+      if (this.mesh) this.drop();
+      this.step = this.morph = 0;
+      this.off = null;
+      if (p.tile && !cfg.gas && !Switch.MESH_FULL && !Switch.LANDCACHE_OFF && (this.tile = Tiles.take()) >= 0) {
+        Tiles.put(this.tile, p.tile);
+        this.off = p.off;
+        if (p.deep && (this.tile2 = Tiles.take()) >= 0) Tiles.put(this.tile2, p.deep);
+        else if (p.deep) this.off = p.off.map((v, k) => (p.wet[k] ? 1e9 : v));
+      }
       if (this.mesh) {
-        this.drop();
         this.mesh.geometry = geo;
         this.water(p.sea, geo);
         return;
@@ -385,7 +495,17 @@ export function makeTerrain(B, cfg) {
         U.uOff.value.copy(off);
         U.uGo.value.set(C.dot(ga) % 320, C.dot(gb) % 320); // every tile's size goes into 320 km, however turned (landlook.js)
         U.uEyeUp.value.copy(up);
-        U.uCell.value = cfg.airless ? 1e3 : this.width / SEG;
+        if (this.sk) {
+          U.uSk.value.fromArray(this.sk);
+          U.uSu.value.copy(this.su);
+          U.uSv.value.copy(this.sv);
+        } else U.uSk.value.set(0, 0, 0, 0);
+        U.uCell.value = cfg.airless ? 1e3 : (this.width / SEG) * (1 << this.step);
+        if (U.uTile) {
+          Tiles.at(this.step || this.morph ? this.tile : -1, U.uTile.value);
+          Tiles.at(this.step ? this.tile2 : -1, U.uTile2.value);
+          U.uMo.value = this.morph;
+        }
         U.uVoN.value = 0;
         if (U.uVo.value[0].w > 0)
           for (const o of U.uVo.value)
@@ -427,8 +547,39 @@ export function makeTerrain(B, cfg) {
       };
       this.mesh.add(s);
     }
+    /** how far its corners have come down since it was made: four numbers, or nothing */
+    low() {
+      if (cfg.gas || this.width > 160) return null;
+      const s = this.size,
+        cell = this.width / SEG;
+      let any = false;
+      const out = [0, 1, 2, 3].map(q => {
+        this.point(this.a + (q & 1) * s, this.b + (q >> 1) * s, _lw);
+        const d = H.topAt(_lw.x, _lw.y, _lw.z, cell, this.hills) - this.base[q];
+        if (Math.abs(d) < 0.01) return 0;
+        any = true;
+        return d;
+      });
+      if (!any) return null;
+      if (!this.su) this.sides();
+      if (this.mesh) this.mesh.geometry.boundingSphere.radius = this.far + Math.max(...out.map(Math.abs));
+      return out;
+    }
+    /** its two sides, so that a point's place on it can be read off them (they need not stand square to each other) */
+    sides() {
+      const s = this.size,
+        p = [0, 1, 2, 3].map(q => this.point(this.a + (q & 1) * s, this.b + (q >> 1) * s, new V3()).multiplyScalar(this.center.length())),
+        e = p[1].clone().sub(p[0]).add(p[3]).sub(p[2]).multiplyScalar(0.5),
+        f = p[2].clone().sub(p[0]).add(p[3]).sub(p[1]).multiplyScalar(0.5),
+        n = this.dir;
+      this.su = new V3().crossVectors(f, n);
+      this.su.divideScalar(this.su.dot(e));
+      this.sv = new V3().crossVectors(e, n);
+      this.sv.divideScalar(this.sv.dot(f));
+    }
     dispose() {
       this.gone = true;
+      stats.thrown++;
       this.job = 0;
       if (this.children) {
         this.children.forEach(c => c.dispose());
@@ -445,13 +596,20 @@ export function makeTerrain(B, cfg) {
       if (this.children) this.children.forEach(c => c.hide());
     }
   }
+  /* Patches come and go all the time while you fly. The lists of one that went (seven on the graphics card, 57 KB) are
+     kept and filled again for the next (v116) */
+  const pool = [],
+    POOL = MOBILE ? 96 : 200;
+  let tick = 0;
   let roots = [],
     queue = [],
     asked = 0,
     sync = false;
   const done = [],
     AHEAD = 30; // done: patches back from the worker. AHEAD: how many it is given at a time
-  const stats = { patches: 0, building: 0 };
+  // how the ground is doing: patches in view, waiting; and since the start: made, made again, thrown away, times asked
+  // to
+  const stats = { patches: 0, building: 0, fresh: 0, again: 0, reused: 0, sunk: 0, ahead: 0, late: 0, thrown: 0, calls: 0 };
 
   const lodEye = new V3(),
     tall = cfg.relief && cfg.relief.tall ? 20581 : 0; // the comet: a slab, not a ball. How far its tips stand out, in its own km
@@ -489,6 +647,121 @@ export function makeTerrain(B, cfg) {
   // the same for every patch, worked out once a frame (update)
   let skyline = 0,
     lowline = 0;
+  /* where the eye will be in about a second, if it flies on like this. Ground that will be near enough by then is made
+     now, and what lies ahead comes before what lies behind (v116) */
+  const front = new V3(),
+    _was = new V3(1e9, 0, 0),
+    _go = new V3(),
+    LEAD = 1.2;
+  let leading = false;
+  const zoomed_ = () => zoomed > 1.3;
+  function look(dt) {
+    leading = false;
+    if (dt > 0 && dt < 0.5) {
+      _go.subVectors(eye, _was).divideScalar(dt);
+      const v = _go.length(),
+        alt = Math.max(0.05, eye.length() - R);
+      // a jump of the camera is no flight; standing still needs no lead
+      if (v > alt * 0.02 && v < 60 / B.s && B.inFlight && !Switch.LEAD_OFF) {
+        front.copy(eye).addScaledVector(_go, Math.min(LEAD, (alt * 6 + 2) / v));
+        leading = true;
+      }
+    }
+    if (dt > 0) _was.copy(eye);
+  }
+
+  /* Fire eats the crust from under your feet in steps of 12 km, one for each of its cells (156 km across). Every patch
+     within 500 km used to be made again each time, over 500 of them every two seconds, and gaps showed between those
+     that were back and those that were not. Now each is let down by its four corners, all at the same moment, and only
+     wide ones, and those still whole, are made again as well (v116) */
+  let sinking = [];
+  function touched(n, mark) {
+    if (n.width > 320) return true;
+    const k = n.width > 40 ? 2 : 1,
+      s = n.size / k;
+    for (let j = 0; j <= k; j++)
+      for (let i = 0; i <= k; i++) {
+        n.point(n.a + i * s, n.b + j * s, _lw);
+        const u = Math.floor((Math.atan2(_lw.y, _lw.x) / (2 * Math.PI) + 0.5) * 256 - 0.5),
+          v = Math.min(126, Math.max(0, Math.floor((Math.asin(clamp(_lw.z, -1, 1)) / Math.PI + 0.5) * 128 - 0.5))),
+          a = (u + 256) & 255,
+          b = (a + 1) & 255;
+        if (mark[v * 256 + a] || mark[v * 256 + b] || mark[(v + 1) * 256 + a] || mark[(v + 1) * 256 + b]) return true;
+      }
+    return false;
+  }
+  const toSink = n => {
+    if (n.width > 160 || n.low_) return;
+    n.low_ = true;
+    sinking.push(n);
+  };
+  function sink(dir, ang, mark) {
+    if (Switch.SINK_OLD || cfg.gas) return invalidate(dir, ang);
+    const walk = n => {
+      if (Math.acos(clamp(n.dir.dot(dir), -1, 1)) > ang + (n.level ? (n.width * 0.75) / R : 1.0)) return;
+      if (n.mesh && touched(n, mark)) {
+        toSink(n);
+        if ((n.width > 12 || n.open < 1.5) && !n.dirty) {
+          n.dirty = true;
+          n.prio = 20 + _a.subVectors(n.center, eye).length() / n.width;
+          if (!n.queued) {
+            n.queued = true;
+            queue.push(n);
+          }
+        }
+      }
+      if (n.children) n.children.forEach(walk);
+    };
+    roots.forEach(walk);
+    for (const n of sinking) n.next = undefined; // the ones under way are worked out again
+  }
+  /** a few at a time; when all are known they go down together */
+  function letDown() {
+    if (!sinking.length || (!sync && !Budget.take('sink'))) return;
+    const t0 = performance.now();
+    for (const n of sinking) {
+      if (n.next !== undefined || n.gone || !n.mesh) continue;
+      n.next = n.low();
+      if (!sync && performance.now() - t0 > 2.5) return;
+    }
+    for (const n of sinking) {
+      n.low_ = false;
+      if (!n.gone && n.mesh && n.next !== undefined) {
+        n.sk = n.next;
+        n.next = undefined;
+        stats.sunk++;
+      }
+    }
+    sinking = [];
+  }
+  /* How many triangles a patch needs (v121, after Unreal Engine's Landscape): up to v120 always all 2,048, far off
+     less than a pixel each. Its light comes from the picture of its normals, which is as fine as ever, so the
+     triangles only have to hold its outline. NEAR_2: so many pixels off at most, and every 2nd point will do; on the
+     way there, from FROM_2 on, its points slide to where they will lie then, so nothing is seen to jump. The coarser
+     ones come in once they are hardly a pixel off. d: how far its middle is */
+  const NEAR_2 = 3.5,
+    FROM_2 = 6.5,
+    NEAR_4 = 1.1;
+  function thin(n, d) {
+    const px = Math.max(d - n.far * 0.8, n.far * 0.15) * pixel,
+      [a, b, c] = n.off,
+      // where the sea near by lies on the same points it needs them all for its waves
+      sea = n.kind && U.uSeaNear.value > 0,
+      k = sea
+        ? 0
+        : c < px * NEAR_4 * (n.step === 3 ? 1.2 : 1)
+          ? 3
+          : b < px * NEAR_4 * (n.step >= 2 ? 1.2 : 1)
+            ? 2
+            : a < px * NEAR_2
+              ? 1
+              : 0;
+    n.morph = k ? 0 : sea ? 0 : THREE.MathUtils.smoothstep(FROM_2 - a / px, 0, FROM_2 - NEAR_2);
+    if (k === n.step) return;
+    n.step = k;
+    n.mesh.geometry.setIndex(lists[k]);
+  }
+  let pixel = 0.0016; // how large a pixel of the world's picture is, a km away
   function visit(n, eyeLen, eyeDirV) {
     const d = _a.subVectors(n.center, lodEye).length();
     // behind the horizon? (angle between patch and camera vs how far the camera can see)
@@ -504,7 +777,8 @@ export function makeTerrain(B, cfg) {
       const a = Math.acos(clamp(_a.subVectors(n.center, eye).dot(_fw) / d, -1, 1));
       if (a < 0.95 / zoomed + (n.width * 0.8) / d) near = d / zoomed;
     } /* in the telescope: finer, but only what it is pointed at */
-    const close = n.level < MAX_LEVEL && near < (tall ? (n.width * n.center.length()) / R : n.width) * (n.children ? SPLIT * 1.15 : SPLIT),
+    const reach = (tall ? (n.width * n.center.length()) / R : n.width) * SPLIT,
+      close = n.level < MAX_LEVEL && near < (tall ? (n.width * n.center.length()) / R : n.width) * (n.split ? SPLIT * 1.15 : SPLIT),
       want =
         !hidden &&
         (close ||
@@ -540,20 +814,47 @@ export function makeTerrain(B, cfg) {
             c.queued = true;
             queue.push(c);
           }
-          c.prio = _a.subVectors(c.center, eye).length() / c.width;
+          c.prio = _a.subVectors(c.center, leading ? front : eye).length() / c.width;
         }
       if (ready) {
         if (n.mesh) n.mesh.visible = false;
+        n.split = true;
         for (const c of n.children) visit(c, eyeLen, eyeDirV);
         return;
       }
+      stats.late++; // its finer ground should be there by now
       for (const c of n.children) c.hide();
+    } else if (leading && !hidden && n.level < MAX_LEVEL && !zoomed_() && n.mesh && _a.subVectors(n.center, front).length() < reach) {
+      // not near enough yet, but it will be in a moment: made ready out of sight (v116)
+      if (!n.children) {
+        const h = n.size / 2;
+        n.children = [0, 1, 2, 3].map(q => new Node(n.face, n.level + 1, n.a + (q & 1) * h, n.b + (q >> 1) * h, n));
+      }
+      for (const c of n.children) {
+        if (c.children) {
+          c.children.forEach(q => q.dispose());
+          c.children = null;
+        }
+        if (c.mesh) c.mesh.visible = false;
+        else {
+          if (!c.queued && (sync || !c.job)) {
+            c.queued = true;
+            queue.push(c);
+            stats.ahead++;
+          }
+          c.prio = 1e3 + _a.subVectors(c.center, front).length() / c.width; // after everything that is wanted now
+        }
+      }
     } else if (n.children) {
       n.children.forEach(c => c.dispose());
       n.children = null;
     }
+    n.split = false;
     if (n.mesh) {
       n.mesh.visible = !hidden && !(pristine && sunk(n, ang, eyeLen));
+      // while the sea near by comes in, its floor goes down, far out of the ball it is looked for in: holes with stars
+      // in them
+      n.mesh.frustumCulled = !(n.kind && U.uSeaNear.value > 0);
       n.mesh.material = pristine || lame ? slim[d > n.width * 1.3 ? 1 : 0] : whole && d > n.width * 1.3 ? quick : material;
       n.mesh.position.subVectors(n.center, eye);
       if (n.kind) {
@@ -563,6 +864,7 @@ export function makeTerrain(B, cfg) {
         // the floor of the deep is not to be seen
         n.mesh.layers.mask = n.kind === 2 && s.visible && U.uSeaNear.value >= 1 && !U.uSub.value ? 0 : 1;
       } else n.mesh.layers.mask = 1;
+      if (n.off) thin(n, d);
       // it never turns or grows: only its place goes into the matrix
       const e = n.mesh.matrix.elements,
         q = n.mesh.position;
@@ -571,6 +873,10 @@ export function makeTerrain(B, cfg) {
       e[14] = q.z;
       n.mesh.matrixWorldNeedsUpdate = true;
       if (!hidden) stats.patches++;
+      if (n.fresh && n.mesh.visible) {
+        n.fresh = false;
+        if (Kept) Kept.changed(n);
+      }
     }
   }
   if (cfg.gas) B.Gas = makeGas(U);
@@ -619,23 +925,35 @@ export function makeTerrain(B, cfg) {
     group.visible = state.phase !== 'gone';
     eye.copy(worldEye);
     if (B.cut && B.cut.on) B.cut.seen(eye);
+    tick++;
+    look(owed);
     if (Fields) Fields.update(owed, eye);
     owed = 0;
-    if (!group.visible) return;
+    if (!group.visible) {
+      U.uSk.value.set(0, 0, 0, 0); // its pieces wear the same shader
+      return;
+    }
     stats.patches = 0;
     whole = !Deform.tunnels.length && !B.cut;
     pristine = !!slim && untouched();
     let came = 0;
     {
       const t0 = performance.now();
-      while (done.length && (sync || came < 2 || performance.now() - t0 < 2.5)) {
-        const [n, p, job] = done.shift();
-        if (n.gone || n.job !== job) continue;
+      const most = done.length > 24 ? 12 : 4; // each brings seven lists for the graphics card with it (v115)
+      while (done.length && (sync || came < 2 || (came < most && performance.now() - t0 < 2.5))) {
+        const [n, p, job] = done[0];
+        if (n.gone || n.job !== job) {
+          done.shift();
+          continue;
+        }
+        if (!sync && done.length <= 24 && !Budget.take('ground')) break;
+        done.shift();
         n.job = 0;
         n.take(p);
         came++;
       }
     } // back from the worker: in before the walk, so the next level down is asked for straight away
+    letDown();
     lodEye.copy(eye);
     if (B.Gas && B.Gas.busy) {
       _ed.copy(eye).normalize();
@@ -714,9 +1032,12 @@ export function makeTerrain(B, cfg) {
   /** the ground changed within `ang` radians of `dir` (a new crater): rebuild the patches that cover it */
   /** soon: before everything else that waits, what is on the screen first (the blasters, blast.js) */
   function invalidate(dir, ang, soon = false) {
+    stats.calls++;
     const walk = n => {
       if (Math.acos(clamp(n.dir.dot(dir), -1, 1)) > ang + (n.level ? (n.width * 0.75) / R : 1.0)) return;
       if (soon && n.mesh && n.dirty && !n.children) n.prio = Math.min(n.prio, -1);
+      // let down at its corners until it is back from the worker: no gap between it and its neighbours
+      if (n.mesh && !soon && !cfg.gas && !Switch.SINK_OLD) toSink(n);
       if (n.mesh && !n.dirty) {
         n.dirty = true;
         n.prio = soon ? (n.children ? 1e6 : -1) : _a.subVectors(n.center, eye).length() / n.width;
@@ -1334,7 +1655,33 @@ void main(){ float ahead=uReach-dot(vPl,uAx); if(ahead<0.0) discard; ` +
       api.levels = null;
     }
   }
+  /** its patches that are drawn just now, for their shadows (landshade.js) */
+  const seen = f => {
+    const walk = n => {
+      if (n.mesh && n.mesh.visible) f(n.mesh, n.center, n.far || n.width);
+      if (n.children) n.children.forEach(walk);
+    };
+    roots.forEach(walk);
+  };
+  const Shade = cfg.gas || Switch.SHADE_OFF ? null : makeLandShade(B, U, group, seen, () => took);
+  const paint = cfg.gas || Switch.LANDCACHE_OFF || !(U.uLook.value > 0.5) ? null : painter(slim ? slim[1] : quick, U),
+    Kept =
+      paint &&
+      makeLandCache(B, U, group, seen, paint, () => U.uTe.value.x < -9000 && U.uTe.value.y <= 0.001 && U.uTe.value.z <= 0.001, index);
   const api = {
+    /** how large a pixel of the world's picture is, a km away (post.js) */
+    set pixel(v) {
+      pixel = v;
+    },
+    get room() {
+      return room;
+    },
+    sheets,
+    sheet,
+    Shade,
+    Kept,
+    paint,
+    eye,
     calmSea,
     set sub(v) {
       sub = v;
@@ -1391,6 +1738,7 @@ void main(){ float ahead=uReach-dot(vPl,uAx); if(ahead<0.0) discard; ` +
     settle,
     settleSoon,
     check,
+    sink,
     invalidate,
     addTunnel,
     capTunnel,

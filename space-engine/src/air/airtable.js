@@ -192,7 +192,7 @@ export function choose(NL) {
 export const COPY = `
 precision highp float;
 uniform sampler2D tColor, tDepth;
-uniform vec3 uSun, uCamX, uCamY, uCamZ;
+uniform vec3 uEye, uSun, uCamX, uCamY, uCamZ;
 uniform float uLogFar, uWs;
 varying vec2 vUv;
 void main(){
@@ -203,7 +203,9 @@ void main(){
     vec3 rd=normalize(uCamZ+(vUv.x*2.0-1.0)*uCamX+(vUv.y*2.0-1.0)*uCamY);
     if(dz>=0.99999 || (pow(uLogFar+1.0,dz)-1.0)/dot(rd,normalize(uCamZ))/uWs>4e5) em*=smoothstep(0.12,0.3,acos(clamp(dot(rd,uSun),-1.0,1.0)));
   }
-  gl_FragColor=vec4(src.rgb,1.0+em); }`;
+  // how far the last pass may lift what is dark here (local.js): not the sky, nor a globe from orbit
+  gl_FragColor=vec4(src.rgb,(em>0.001 ? 1.0 : texture(tDepth,vUv).r>=0.99999 ? 0.5 : 1.0-0.5*smoothstep(150.0,600.0,length(uEye)-${R}.0))+em);
+  }`;
 
 const c = new V3(),
   box = { x0: 0, y0: 0, x1: 1, y1: 1 };

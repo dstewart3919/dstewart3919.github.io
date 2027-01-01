@@ -25,6 +25,7 @@ import {
   LOG_PARS_F,
   LOG_F,
 } from '../engine/world.js';
+import { GLOW_OLD } from '../engine/settings.js';
 import { noiseTex } from '../destroy/billow.js';
 
 const LIGHT = {
@@ -190,9 +191,23 @@ void main(){` +
         ...LIGHT,
         side: THREE.BackSide,
         depthTest: false,
-        uniforms: { ...U, uK: { value: 0 } },
-        vertexShader: `uniform vec3 uE; varying vec3 vP; void main(){ vP=position-uE; gl_Position=projectionMatrix*modelViewMatrix*vec4(vP,1.0); }`,
+        uniforms: { ...U, uK: { value: 0 }, uFar: { value: 1 } },
+        // it stands uFar away: whatever is nearer hides it while you are under it (update)
+        vertexShader: `
+uniform vec3 uE;
+uniform float uFar, logDepthBufFC;
+varying vec3 vP;
+varying float vFar;
+void main(){
+  vP=position-uE;
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(vP,1.0);
+  vFar=log2(1.0+uFar)*logDepthBufFC*0.5;
+}`,
         fragmentShader: `
+uniform highp sampler2D tSceneD;
+uniform vec3 uSceneP;
+uniform float uFar;
+varying float vFar;
 uniform sampler2D tN;
 uniform vec3 uE, uS;
 uniform float uT, uK, uStorm;
@@ -216,21 +231,24 @@ float g1(float x, float m, float w){
         float E=length(uE), tca=-dot(uE,rd);
         vec3 C=uE+rd*tca;
         float b=length(C), h=b-R;
-        bool hit=b<R-6.0 && tca>0.0;
+        bool hit=b<R-1.5 && tca>0.0;
         float a0=R+92.0;
         vec3 q=E>a0 ? (hit ? uE+rd*(tca-sqrt(max(R*R-b*b,0.0))) : C) : uE+rd*(tca+sqrt(max(a0*a0-b*b,0.0)));
         vec3 n=normalize(q);
         float mu=dot(n,uS), night=smoothstep(0.02,-0.26,mu);
         vec3 c=vec3(0.0);
+        float up_=smoothstep(R+60.0,R+320.0,E), below=${GLOW_OLD ? '1.0' : 'mix(0.34,1.0,up_)'};      // from the ground the glow is faint and hardly green
+        vec3 airy=${GLOW_OLD ? 'vec3(0.16,1.0,0.36)' : 'mix(vec3(0.24,0.66,0.42),vec3(0.16,1.0,0.36),up_)'};
         ${
           edge === 1
-            ? `float str=0.7+0.6*texture2D(tN,vec2(atan(n.y,n.x)*1.9,n.z*4.0)+uT*0.002).r; c+=vec3(0.16,1.0,0.36)*shell(a0,5.0,b,tca,E,hit)*0.0016*night*str*(1.0+0.8*uStorm)*(hit ? 0.15 : 1.0); c+=vec3(1.0,0.14,0.10)*shell(R+235.0,55.0,b,tca,E,hit)*0.00055*night*(1.0+1.6*uStorm)*(hit ? 0.0 : 1.0);
-        { float a=R+83.0, tw=smoothstep(-0.34,-0.20,mu)*smoothstep(0.02,-0.08,mu)*smoothstep(0.50,0.78,abs(n.z)); if(tw>0.01){ vec2 w=vec2(atan(n.y,n.x)*7.0,n.z*15.0); float r=texture2D(tN,w*0.5+uT*0.0012).r, r2=texture2D(tN,vec2(w.x*0.6+w.y*3.6,w.y*0.8)+r*0.5).g; c+=vec3(0.50,0.80,1.0)*shell(a,1.6,b,tca,E,hit)*0.028*tw*smoothstep(0.42,0.75,r*0.45+r2*0.55); } }
-        if(!hit && E>R+40.0 && tca>0.0){ vec3 c0=c; float tw=exp(-pow((mu+0.03)/0.115,2.0)), sd=0.25+0.75*smoothstep(-0.2,0.8,dot(rd,uS)), ln=0.82+0.18*sin(h*1.15+3.0*texture2D(tN,vec2(atan(n.y,n.x)*2.0,0.2)).r); vec3 k=vec3(1.0,0.20,0.03)*g1(h,7.0,5.0)*0.85+vec3(1.0,0.56,0.16)*g1(h,15.5,4.0)*0.62+vec3(1.0,0.92,0.74)*g1(h,24.0,4.5)*0.26+vec3(0.22,0.56,1.0)*g1(h,39.0,9.0)*0.34+vec3(0.16,0.22,0.95)*g1(h,66.0,15.0)*0.20; c+=k*tw*sd*ln*0.85; c+=vec3(0.16,0.42,1.0)*(g1(h,46.0,14.0)*0.09+g1(h,74.0,3.0)*0.05)*smoothstep(-0.05,0.35,mu); c=c0+(c-c0)*smoothstep(0.0,450.0,tca); }`
+            ? `float str=0.7+0.6*texture2D(tN,vec2(atan(n.y,n.x)*1.9,n.z*4.0)+uT*0.002).r; c+=airy*below*shell(a0,5.0,b,tca,E,hit)*0.0016*night*str*(1.0+0.8*uStorm)*(hit ? 0.15 : 1.0); c+=vec3(1.0,0.14,0.10)*shell(R+235.0,55.0,b,tca,E,hit)*0.00055*below*night*(1.0+1.6*uStorm)*(hit ? 0.0 : 1.0);
+        { float a=R+83.0, tw=smoothstep(-0.34,-0.20,mu)*smoothstep(0.02,-0.08,mu)*${GLOW_OLD ? 'smoothstep(0.50,0.78,abs(n.z))' : 'smoothstep(0.74,0.88,abs(n.z))'}; if(tw>0.01){ vec2 w=vec2(atan(n.y,n.x)*7.0,n.z*15.0); float r=texture2D(tN,w*0.5+uT*0.0012).r, r2=texture2D(tN,vec2(w.x*0.6+w.y*3.6,w.y*0.8)+r*0.5).g; c+=vec3(0.50,0.80,1.0)*shell(a,1.6,b,tca,E,hit)*0.028*tw*smoothstep(0.42,0.75,r*0.45+r2*0.55); } }
+        if(!hit && E>R+40.0 && tca>0.0){ vec3 c0=c; float tw=exp(-pow((mu+0.03)/0.115,2.0)), sd=0.25+0.75*smoothstep(-0.2,0.8,dot(rd,uS)), ln=0.82+0.18*sin(h*1.15+3.0*texture2D(tN,vec2(atan(n.y,n.x)*2.0,0.2)).r); vec3 k=vec3(1.0,0.20,0.03)*g1(h,7.0,5.0)*0.85+vec3(1.0,0.56,0.16)*g1(h,15.5,4.0)*0.62+vec3(1.0,0.92,0.74)*g1(h,24.0,4.5)*0.26+vec3(0.22,0.56,1.0)*g1(h,39.0,9.0)*0.34+vec3(0.16,0.22,0.95)*g1(h,66.0,15.0)*0.20; c+=k*tw*sd*ln*0.85; c+=vec3(0.16,0.42,1.0)*(g1(h,46.0,14.0)*0.09+g1(h,74.0,3.0)*0.05)*smoothstep(-0.05,0.35,mu); c=c0+(c-c0)*smoothstep(0.0,450.0,tca)*${GLOW_OLD ? '1.0' : 'smoothstep(R+140.0,R+420.0,E)'}; }`
             : edge === 2
-              ? `c+=vec3(0.16,1.0,0.36)*shell(R+165.0,12.0,b,tca,E,hit)*0.0007*night*(hit ? 0.15 : 1.0); if(!hit && E>R+60.0 && tca>0.0){ vec3 c0=c; float tw=exp(-pow((mu+0.02)/0.16,2.0)); c+=(vec3(1.0,0.50,0.26)*g1(h,24.0,20.0)*0.24+vec3(0.35,0.60,1.0)*(g1(h,66.0,7.0)*0.20+g1(h,96.0,5.0)*0.10))*tw+vec3(1.0,0.66,0.42)*(g1(h,60.0,6.0)*0.05+g1(h,92.0,4.0)*0.03)*smoothstep(-0.05,0.35,mu); c=c0+(c-c0)*smoothstep(0.0,450.0,tca); }`
-              : `c+=vec3(0.30,1.0,0.34)*shell(R+105.0,9.0,b,tca,E,hit)*0.0012*night*(hit ? 0.15 : 1.0); if(!hit && E>R+120.0 && tca>0.0){ vec3 c0=c; float tw=exp(-pow((mu+0.04)/0.20,2.0)); c+=(vec3(1.0,0.78,0.40)*g1(h,86.0,12.0)*0.30+vec3(0.9,0.85,1.0)*g1(h,112.0,6.0)*0.10)*tw; c=c0+(c-c0)*smoothstep(0.0,450.0,tca); }`
+              ? `c+=vec3(0.16,1.0,0.36)*shell(R+165.0,12.0,b,tca,E,hit)*0.0007*night*(hit ? 0.15 : 1.0); if(!hit && E>R+60.0 && tca>0.0){ vec3 c0=c; float tw=exp(-pow((mu+0.02)/0.16,2.0)); c+=(vec3(1.0,0.50,0.26)*g1(h,24.0,20.0)*0.24+vec3(0.35,0.60,1.0)*(g1(h,66.0,7.0)*0.20+g1(h,96.0,5.0)*0.10))*tw+vec3(1.0,0.66,0.42)*(g1(h,60.0,6.0)*0.05+g1(h,92.0,4.0)*0.03)*smoothstep(-0.05,0.35,mu); c=c0+(c-c0)*smoothstep(0.0,450.0,tca)*${GLOW_OLD ? '1.0' : 'smoothstep(R+140.0,R+420.0,E)'}; }`
+              : `c+=vec3(0.30,1.0,0.34)*shell(R+105.0,9.0,b,tca,E,hit)*0.0012*night*(hit ? 0.15 : 1.0); if(!hit && E>R+120.0 && tca>0.0){ vec3 c0=c; float tw=exp(-pow((mu+0.04)/0.20,2.0)); c+=(vec3(1.0,0.78,0.40)*g1(h,86.0,12.0)*0.30+vec3(0.9,0.85,1.0)*g1(h,112.0,6.0)*0.10)*tw; c=c0+(c-c0)*smoothstep(0.0,450.0,tca)*${GLOW_OLD ? '1.0' : 'smoothstep(R+140.0,R+420.0,E)'}; }`
         }
+        if(uFar>0.0 && uSceneP.z>0.5 && texture2D(tSceneD,gl_FragCoord.xy*uSceneP.xy).r<vFar) c=vec3(0.0);
         gl_FragColor=vec4(c*uK,1.0); }`,
       }),
     );
@@ -291,6 +309,7 @@ void main(){
     m.frustumCulled = false;
     m.visible = false;
     m.layers.set(LATE.LAYER);
+    m.name = 'skyglow'; // warm.js looks for it
     group.add(m);
   }
   let due = 0;
@@ -312,6 +331,8 @@ void main(){
       if (limb) {
         limb.visible = atmo * near > 0.01;
         limb.material.uniforms.uK.value = atmo * near;
+        // from under the glow the ground hides it. (Up to v121 it lay over the last of the ground, as a green strip)
+        limb.material.uniforms.uFar.value = e < 1 + 92 / R ? 3000 * B.s : 0;
       }
       if (flash) {
         const k = atmo * near;

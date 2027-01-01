@@ -10,6 +10,7 @@
    and it is there from orbit and from the ground alike. Sizes: whatever a window covers, the model sees it as 640 m
    across, so big and small craters flow alike. */
 import * as THREE from 'three';
+import { SIMS_FULL } from '../engine/settings.js';
 import { R, MOBILE, V3, rand, clamp, V4 } from '../engine/world.js';
 import { makeReader } from '../engine/gpuread.js';
 
@@ -238,6 +239,11 @@ const pass = (fs, uniforms) =>
   });
 
 const small = () => new THREE.WebGLRenderTarget(8, 8, { depthBuffer: false });
+/* v124, after QuanTaichi (numbers as small as each part of a simulation bears): what adds up step by step (how thick,
+   how hot its core and skin, how much has frozen) keeps 32 bits: the skin cools by less than the smallest step that 16
+   have.
+   What runs to each side is worked out anew each time, and both sides read the same number, so nothing gets lost: 16 */
+const BRIEF = SIMS_FULL ? THREE.FloatType : THREE.HalfFloatType;
 const target = (count, type, filter, w = N) =>
   new THREE.WebGLRenderTarget(w, N, { count, type, minFilter: filter, magFilter: filter, depthBuffer: false, generateMipmaps: false });
 
@@ -295,7 +301,7 @@ export function makeLava(B) {
         i: wins.length,
         bed: new Float32Array(N * N * 4),
         S: [0, 1].map(() => target(2, THREE.FloatType, THREE.NearestFilter)),
-        F: [0, 1].map(() => target(1, THREE.FloatType, THREE.NearestFilter)),
+        F: [0, 1].map(() => target(1, BRIEF, THREE.NearestFilter)),
       };
       w.tex = new THREE.DataTexture(w.bed, N, N, THREE.RGBAFormat, THREE.FloatType);
       w.next = new Float32Array(N * N * 4);
@@ -406,7 +412,7 @@ export function makeLava(B) {
       }
       make();
       const was = r.getRenderTarget(),
-        one = target(1, THREE.FloatType, THREE.NearestFilter, 4),
+        one = target(1, BRIEF, THREE.NearestFilter, 4),
         two = target(2, THREE.FloatType, THREE.NearestFilter, 4);
       draw(r, M.flux, one);
       draw(r, M.upd, two);

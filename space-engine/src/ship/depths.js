@@ -6,6 +6,7 @@
    smoothed (post.js). Its scale grows with the depth, as the ship's speed does:
    uO is how far the ship has come, counted in units that grow, so the clouds go past at the same pace all the way down
    and nothing ever jumps. */
+import * as Grain from '../picture/grain.js';
 import { V3, eye, state, clamp, sstep, MOBILE, V4 } from '../engine/world.js';
 import { W } from '../air/weather.js';
 
@@ -47,6 +48,7 @@ export const now = { k: 0, deep: 0, day: 0, glow: 0, sea: 0, w: null, flash: 0, 
   events = { creak() {}, thunder() {}, metal() {} };
 
 export const U = {
+  ...Grain.U,
   tNoise: W.tNoise,
   uX: { value: new V3() },
   uY: { value: new V3() },
@@ -103,9 +105,10 @@ vec3 palette(float d){
 }
 // the heat of the deep, 0 to 1
 float heat(float d){ float x=clamp(log2(max(d,1.0)/500.0)/log2(uSea/500.0),0.0,1.0); return x*x; }
+${Grain.GLSL}
 void main(){
   vec3 rd=normalize(uZ+(vUv.x*2.0-1.0)*uX+(vUv.y*2.0-1.0)*uY);
-  float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
+  float jit=grain();
   vec3 C=vec3(0.0);
   float T=1.0;
   float in_=0.0, hs=(uSea-uDeep)/uSc, tSea=rd.z<-0.002 ? hs/-rd.z : 1e9, tEnd=min(15.0,tSea), t=0.12, h0=heat(uDeep), mu=dot(rd,uS);

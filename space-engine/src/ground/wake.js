@@ -3,6 +3,7 @@
    with foam on them. After the Sea State Ocean app (its blasts, its low jet). surf.js reads it and adds it to the sea.
    Also here, as formulas, what is too wide or too fine for the grid: the rings of a great hit, the ripples of a
    slipstream, and the V that a shock wave draws on the water. Lengths on the map are km (surf.js: vQ), heights m. */
+import { SIMS_FULL } from '../engine/settings.js';
 import * as THREE from 'three';
 import { MOBILE } from '../engine/world.js';
 
@@ -165,7 +166,8 @@ export function makeWake() {
         depthBuffer: false,
         generateMipmaps: false,
       });
-    T = [t(THREE.FloatType, THREE.NearestFilter), t(THREE.FloatType, THREE.NearestFilter)];
+    const kind = SIMS_FULL ? THREE.FloatType : THREE.HalfFloatType; // waves of metres, and they die away: 16 bits are enough
+    T = [t(kind, THREE.NearestFilter), t(kind, THREE.NearestFilter)];
     out = t(THREE.HalfFloatType, THREE.LinearFilter);
     sim = pass(FS, { uS: v(null), uC: v(v4()), uA: v(A), uB: v(B), uN: v(0) });
     show = pass(SHOW, { uS: v(null) });

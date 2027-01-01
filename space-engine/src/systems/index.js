@@ -1,0 +1,22 @@
+/* Every system of the game. The order of the frame is not here but in each one’s own step numbers. */
+import './input.js';
+import './time.js';
+import './worlds.js';
+import './ship.js';
+import './view.js';
+import './jump.js';
+import './guns.js';
+import './dives.js';
+import './destruction.js';
+import './ground.js';
+import './water.js';
+import './maps.js';
+import './weather.js';
+import './air.js';
+import './comet.js';
+import './deep.js';
+import './sun.js';
+import './light.js';
+import './terraform.js';
+import './screen.js';
+import './picture.js';

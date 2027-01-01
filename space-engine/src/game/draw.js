@@ -1,6 +1,7 @@
 /* Drawing a frame, the loop, and the resolution that keeps it smooth. */
+import { Budget } from '../engine/budget.js';
 import { state } from '../engine/world.js';
-import { Post } from '../picture/post.js';
+import { Predator } from '../engine/predator.js';
 import { Ship, scene as front } from '../ship/ship.js';
 import { Zoom, Veil } from '../map/zoom.js';
 import * as Galaxy from '../map/galaxy.js';
@@ -21,9 +22,12 @@ function after(dt) {
   }
 } // changing from one view to the other happens between two pictures: the last one is kept and melts away
 
+const X = { world, front, camera, fx, here: null, after: () => after(play.tookDt) }; // what every pass is handed
+
 export function render() {
-  Post.render(world, front, camera, fx, here());
-  after(play.tookDt);
+  if (!Predator.R) Predator.start(play);
+  X.here = here();
+  Predator.render(play, X);
 }
 
 /* Changing the resolution wipes the canvas, so it is only ever done at the start of a frame, right before the picture
@@ -51,6 +55,10 @@ const pace = {
   limit: 0.03,
   bad: new Set(),
   rose: false,
+  win: 0,
+  full: 0,
+  late: 0,
+  rough: 0,
   /** how long the last frame took, s. True: change size before the next one */
   tick(dt) {
     this.sum += dt;
@@ -85,6 +93,26 @@ const pace = {
       this.reset();
       return true;
     }
+    /* v115: just too heavy for 60 a second, a phone shows some frames at 60 and some at 30. That is never slow enough
+       for the rule above, stands still perfectly and jerks as soon as you move. Two seconds and more of it: a little
+       fewer pixels. Held to 30 (low power mode) there are no full frames, so nothing happens */
+    if (!state.paceOld) {
+      this.win++;
+      if (dt < 0.0195) this.full++;
+      else if (dt > 0.026 && dt < 0.055) this.late++;
+      if (this.win >= 90) {
+        this.rough = this.full > 25 && this.late > 9 ? this.rough + 1 : 0;
+        this.win = this.full = this.late = 0;
+        if (this.rough >= 2 && play.scale > 0.72) {
+          this.was = 0;
+          if (this.rose && this.since < 900) this.bad.add(where());
+          this.rose = false;
+          play.scale *= 0.92;
+          this.reset();
+          return true;
+        }
+      }
+    }
     if (this.fast > (state.paceOld ? this.wait : this.bad.has(where()) ? 12000 : 400) && play.scale < 1) {
       this.was = 0;
       this.rose = true;
@@ -99,7 +127,7 @@ const pace = {
     return false;
   },
   reset() {
-    this.slow = this.fast = this.sum = this.n = this.since = 0;
+    this.slow = this.fast = this.sum = this.n = this.since = this.win = this.full = this.late = this.rough = 0;
   },
 };
 
@@ -115,7 +143,8 @@ export function frame(now) {
   }
   if (Galaxy.Map.on) mapFrame(dt);
   else {
-    step(dt);
+    step(dt, raw);
+    Budget.serve();
     render();
   }
 }

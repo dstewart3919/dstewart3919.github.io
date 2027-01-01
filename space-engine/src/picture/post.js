@@ -1,8 +1,15 @@
 // Rendering pipeline: scene -> atmosphere + clouds -> ship -> god rays + bloom -> lens flare + tone mapping.
+import * as CloudMap from '../air/cloudmap.js';
+import * as Grain from './grain.js';
+import { PASSES_OLD } from '../engine/settings.js';
+import { makeLocal } from './local.js';
 import * as THREE from 'three';
 import { W } from '../air/weather.js';
 import { EARTH } from '../worlds/worlds.js';
 import { MOONWARD } from '../ground/terrain.js';
+import { start as startShade, hullAlone } from '../ground/landshade.js';
+import { start as startKept } from '../ground/landcache.js';
+import * as Tsr from './tsr.js';
 import * as Shadow from '../engine/shadow.js';
 import { FOLD } from '../jump/rift.js';
 import { CRUSH } from '../sun/crush.js';
@@ -14,6 +21,7 @@ import { CLOUD_FS } from '../air/clouds.js';
 import { U as STORM, now as storm } from '../air/storms.js';
 import * as Heat from '../destroy/heatwave.js';
 import * as Air from '../air/airtable.js';
+import * as Sky from '../air/skytable.js';
 import * as Sea from './undersea.js';
 import * as Sun from '../sun/sun.js';
 import * as Mach from '../ship/mach.js';
@@ -27,10 +35,27 @@ import * as Deep from '../deep/deepsky.js';
 import * as BH from '../deep/blackhole.js';
 import { need as needBends } from '../deep/bendtable.js';
 import { R, ATMO_TOP, MOBILE, V3, eye, sunPos, state, clamp, LATE, V4 } from '../engine/world.js';
-import { ATMO_FS, DOWN_FS, UP_FS, GLOW_FS, RAYS_FS, EMIT_FS, SHAFT_FS, FINAL_FS, BEND_FS, FXAA_FS, AIR_TABLE, NL } from './post_shaders.js';
+import {
+  ATMO_FS,
+  SKY_FS,
+  DOWN_FS,
+  UP_FS,
+  GLOW_FS,
+  RAYS_FS,
+  EMIT_FS,
+  SHAFT_FS,
+  FINAL_FS,
+  BEND_FS,
+  FXAA_FS,
+  AIR_TABLE,
+  NL,
+} from './post_shaders.js';
 
 const arr3 = (u, a) => u.value.set(a[0], a[1], a[2]);
 
+const _tx = new V3(),
+  _ty = new V3(),
+  _tz = new V3();
 const _hs = new THREE.Vector3(),
   _hq = new THREE.Quaternion(),
   _hp = new THREE.Vector2();
@@ -81,7 +106,10 @@ const FINALS = {
 export const Post = {
   init(r, cloudTex) {
     renderer = r;
+    startShade(r);
+    startKept(r);
     this.uA = {
+      ...CloudMap.U,
       tAirSun: { value: null },
       tColor: { value: null },
       tDepth: { value: null },
@@ -98,6 +126,7 @@ export const Post = {
       uAtmoK: { value: 1 },
       uClouds: { value: 1 },
       ...STORM,
+      ...Sky.U,
       uMs: { value: new V3() },
       uShell: { value: new V3() },
       uOz: { value: 0 },
@@ -131,6 +160,10 @@ export const Post = {
     this.sea = mat(Sea.SEA_FS, { ...this.uA, ...Sea.U, ...LU });
     this.lens = mat(LENS_FS, { t: { value: null }, uWet: { value: 0 }, ...LU });
     this.cloud = mat(CLOUD_FS, this.uA, { glslVersion: THREE.GLSL3 });
+    this.tsr = Tsr.ON ? Tsr.makeTsr(mat) : null;
+    this.tsrM = this.tsr && this.tsr.m;
+    this.crisp = mat(Tsr.CRISP, { t: { value: null }, px: { value: new THREE.Vector2() } });
+    this.sky = mat(SKY_FS, this.uA, { glslVersion: THREE.GLSL3 });
     this.down = mat(DOWN_FS, { t: { value: null }, px: { value: new THREE.Vector2() }, thr: { value: 0 }, one: { value: 0 } });
     this.up = mat(UP_FS, { t: { value: null }, tAdd: { value: null }, px: { value: new THREE.Vector2() } });
     this.glow = mat(GLOW_FS, {
@@ -217,6 +250,7 @@ export const Post = {
       blendSrcAlpha: THREE.ZeroFactor,
       blendDstAlpha: THREE.OneFactor,
     });
+    this.local = makeLocal({ mat, pass, rt }, this.uF);
     this.final = {};
     for (const [k, defines] of Object.entries(FINALS)) this.final[k] = mat(FINAL_FS, this.uF, { defines });
     this.bend = mat(BEND_FS, this.uF);
@@ -231,8 +265,14 @@ export const Post = {
     );
   },
   /** build the jump's shader before it is needed */
-  resize(w, h) {
-    for (const k of ['scene', 'lit', 'raysRT', 'glowRT']) this[k]?.dispose();
+  resize(W, H) {
+    for (const k of ['scene', 'lit', 'low', 'raysRT', 'glowRT']) this[k]?.dispose();
+    // W, H: the picture. w, h: the world in it, which tsr.js brings to full size
+    const k = Tsr.share(W / Math.max(1, innerWidth)),
+      w = Math.max(2, Math.round(W * k)),
+      h = Math.max(2, Math.round(H * k));
+    this.W = W;
+    this.H = H;
     (this.chain || []).forEach(t => t.dispose());
     this.w = w;
     this.h = h;
@@ -246,24 +286,26 @@ export const Post = {
     });
     this.cl.textures[1].type = THREE.FloatType;
     if (this.volRT) this.volRT.dispose();
-    this.volRT = rt(Math.max(2, Math.round(w / 2.6)), Math.max(2, Math.round(h / 2.6)));
+    this.volRT = rt(Math.max(2, Math.round(W / 2.6)), Math.max(2, Math.round(H / 2.6)));
     this.scene = rt(w, h, 'tex');
-    this.lit = rt(w, h, true);
+    this.lit = rt(W, H, true);
+    this.low = this.tsr ? rt(w, h, true) : null;
+    if (this.tsr) this.tsr.size(w, h, W, H, rt);
     if (this.lit2) this.lit2.dispose();
     this.lit2 = null;
-    LU.uLr.value.set(1 / w, 1 / h);
     this.chain = [];
-    let cw = w >> 1,
-      ch = h >> 1;
+    let cw = W >> 1,
+      ch = H >> 1;
     for (let i = 0; i < 6 && cw > 8 && ch > 8; i++, cw >>= 1, ch >>= 1) this.chain.push(rt(cw, ch), rt(cw, ch));
     if (this.bendRT) this.bendRT.dispose();
-    this.bendRT = rt(Math.max(2, w >> 2), Math.max(2, h >> 2));
+    this.bendRT = rt(Math.max(2, W >> 2), Math.max(2, H >> 2));
     if (this.ldr) this.ldr.dispose();
-    this.ldr = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
-    this.raysRT = rt(w >> 2, h >> 2);
-    this.glowRT = rt(w >> 2, h >> 2);
+    this.ldr = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false });
+    this.local?.size(W, H);
+    this.raysRT = rt(W >> 2, H >> 2);
+    this.glowRT = rt(W >> 2, H >> 2);
     (this.sh || []).forEach(t => t.dispose());
-    this.sh = [0, 1, 2].map(() => rt(Math.max(8, w >> 2), Math.max(8, h >> 2)));
+    this.sh = [0, 1, 2].map(() => rt(Math.max(8, W >> 2), Math.max(8, H >> 2)));
   },
   /** where the light comes from: from orbit (and once the planet is gone) its middle, so shafts stream outwards; from
       low down, the hottest hole in view */
@@ -426,6 +468,10 @@ export const Post = {
       pass(this.vol.copy, target);
     }
   },
+  /** what part of the picture the ship takes up: {x0, y0, x1, y1}, null where it is not seen, ALL if it may be
+      anywhere (main.js) */
+  shipBox: () => ALL,
+  ALL,
   /** the smallest build of the last pass that can do what this frame asks for */
   last() {
     const F = this.uF,
@@ -446,6 +492,7 @@ export const Post = {
   /** the passes any picture may need, for warm.js to have built before the first one is drawn */
   first() {
     return [...Object.values(this.final), ...Object.values(this.atmo)].concat(
+      this.local?.mats || [],
       Object.values(this).filter(m => m && m.isMaterial && m !== this.hyper && m !== this.throat),
     );
   },
@@ -455,6 +502,7 @@ export const Post = {
     for (const m of [
       ...Object.values(this.final),
       ...Object.values(this.atmo),
+      ...(this.local?.mats || []),
       this.hyper,
       this.bend,
       this.vol.rem,
@@ -514,7 +562,20 @@ void main(){
       A = this.uA,
       sunk = !Jump.full && Depths.now.k >= 0.999 && Depths.now.w === at,
       deep = Jump.full || sunk;
+    if (!deep && at.ground && at.ground.Shade) at.ground.Shade.draw(r, at.ground.eye);
+    hullAlone(r);
+    if (at.ground && at.ground.Kept) at.ground.pixel = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.h;
+    if (!deep && at.ground && at.ground.Kept) at.ground.Kept.draw(r, at.ground.eye, camera, this.H, this.h / this.H);
     if (!deep) Shadow.draw(r, world, at); // inside the tunnel there is no world to draw
+    if (at.ground && at.ground.U && at.ground.U.uMip) at.ground.U.uMip.value = Math.log2(this.h / this.H);
+    const T = !deep && this.tsr,
+      full = this.lit;
+    LU.uLr.value.set(1 / this.w, 1 / this.h);
+    if (T) {
+      this.lit = this.low;
+      Grain.next();
+      T.off = T.shift(camera);
+    }
     if (!deep) {
       const win = Jump.phase === 'tunnel' && Jump.near !== null ? Math.min(2, Jump.window * 1.35 + 0.02) : 0;
       Sun.bake(r);
@@ -544,6 +605,12 @@ void main(){
       A.uCamX.value.set(e[0], e[1], e[2]).multiplyScalar(t * camera.aspect);
       A.uCamY.value.set(e[4], e[5], e[6]).multiplyScalar(t);
       A.uCamZ.value.set(-e[8], -e[9], -e[10]);
+      if (T) {
+        _tx.copy(A.uCamX.value);
+        _ty.copy(A.uCamY.value);
+        _tz.copy(A.uCamZ.value);
+        A.uCamZ.value.addScaledVector(_tx, -T.off[0]).addScaledVector(_ty, -T.off[1]);
+      }
       A.tColor.value = this.scene.texture;
       A.tDepth.value = this.scene.depthTexture;
       A.uLogFar.value = camera.far;
@@ -584,7 +651,10 @@ void main(){
           half = w.air.clouds > 0 && w.state.atmoK * (w.airK ?? 1) > 0.001 && w.eye.length() < R + 900;
         const half_ = half && !wet;
         A.uHalf.value = half_ ? 1 : 0;
-        if (half_) pass(this.cloud, this.cl);
+        if (half_) {
+          this.cloudMaps = CloudMap.make(A, mat, pass);
+          pass(this.cloud, this.cl);
+        }
         A.tCl0.value = this.cl.textures[0];
         A.tCl1.value = this.cl.textures[1];
       }
@@ -603,6 +673,7 @@ void main(){
                 this.h / 2,
               ));
         this.airIn = wet ? null : none;
+        if (none !== null) Sky.make(A, to => pass(this.sky, to));
         if (wet) {
           Sea.aim(at, at.Surf, fx.ship || null, state.t, eye);
           pass(this.sea, this.lit);
@@ -684,11 +755,24 @@ void main(){
         }
       }
       this.porthole(0);
+      if (T) {
+        T.back(camera);
+        if (win || at.deep === 'hole') T.cut();
+        const done = T.join(this.low.texture, this.scene.depthTexture, camera, at, _tx, _ty, _tz, pass, PASSES_OLD ? null : full);
+        this.lit = full;
+        if (PASSES_OLD) {
+          this.crisp.uniforms.t.value = done.texture;
+          this.crisp.uniforms.px.value.set(1 / this.W, 1 / this.H);
+          pass(this.crisp, full);
+        }
+      }
     } else {
       r.setRenderTarget(this.lit);
       r.clear();
       if (sunk) this.under();
     }
+    if (deep && this.tsr) this.tsr.cut();
+    LU.uLr.value.set(1 / this.W, 1 / this.H);
     // the ship and its effects, on top
     r.autoClear = false;
     r.setRenderTarget(this.lit);
@@ -697,7 +781,7 @@ void main(){
       const L = LATE.U,
         mask = camera.layers.mask;
       L.tSceneD.value = this.scene.depthTexture;
-      L.uSceneP.value.set(1 / this.w, 1 / this.h, 1);
+      L.uSceneP.value.set(1 / this.W, 1 / this.H, 1);
       camera.layers.set(LATE.LAYER);
       r.render(world, camera);
       camera.layers.mask = mask;
@@ -714,7 +798,7 @@ void main(){
     const foam = at.Surf && !Jump.on ? at.Surf.fx.Spume.U : null; // white water stands before the ship or behind the land
     if (foam) {
       foam.tSceneD.value = this.scene.depthTexture;
-      foam.uScene.value.set(1 / this.w, 1 / this.h, Math.log2(camera.far + 1), 1);
+      foam.uScene.value.set(1 / this.W, 1 / this.H, Math.log2(camera.far + 1), 1);
     }
     r.render(front, camera);
     if (foam) {
@@ -724,7 +808,7 @@ void main(){
     r.autoClear = true;
     if (at.Surf && !deep && !Jump.on && (Lens.wet > 0.004 || at.Surf.cross)) {
       // the waterline, and water on the glass
-      this.lit2 ||= rt(this.w, this.h, true);
+      this.lit2 ||= rt(this.W, this.H, true);
       this.lens.uniforms.t.value = this.lit.texture;
       this.lens.uniforms.uWet.value = Lens.wet;
       pass(this.lens, this.lit2);
@@ -853,6 +937,7 @@ void main(){
     }
     F.uHeat.value = fx.heat;
     F.uExposure.value = fx.exposure;
+    this.local?.draw(this.lit, deep ? 0 : fx.settle, deep ? 0 : fx.settle * (1 - Math.min(1, F.uHot.value * 2)));
     const lit = at.state.phase !== 'alive' || at.Fire.burning > 0 || at.Deform.list.length ? 1 : 0;
     const now = state.t,
       gone_ = Math.max(0, now - (this.hazeT ?? -100));
@@ -892,13 +977,38 @@ void main(){
         F.tBend.value = this.bendRT.texture;
       }
     }
-    pass(this.last(), this.ldr);
-    this.fxaa.uniforms.t.value = this.ldr.texture;
-    this.fxaa.uniforms.px.value.set(1 / this.w, 1 / this.h);
+    const end = this.last(),
+      F2 = this.fxaa.uniforms;
+    F2.px.value.set(1 / this.W, 1 / this.H);
+    // tsr.js leaves no steps along edges: only the ship, drawn on top of it, still has them
+    const box = T && !PASSES_OLD ? this.shipBox(camera) : ALL;
+    if (box !== ALL) {
+      pass(end, null);
+      if (!box) return;
+      const L = this.ldr,
+        x = Math.floor(box.x0 * this.W),
+        y = Math.floor(box.y0 * this.H),
+        w = Math.ceil(box.x1 * this.W) - x,
+        h = Math.ceil(box.y1 * this.H) - y,
+        pr = r.getPixelRatio();
+      L.scissorTest = true;
+      L.scissor.set(x - 2, y - 2, w + 4, h + 4);
+      pass(end, L);
+      L.scissorTest = false;
+      F2.t.value = L.texture;
+      r.setScissorTest(true);
+      r.setScissor(x / pr, y / pr, w / pr, h / pr);
+      pass(this.fxaa, null);
+      r.setScissorTest(false);
+      return;
+    }
+    pass(end, this.ldr);
+    F2.t.value = this.ldr.texture;
     pass(this.fxaa, null);
   },
 };
 
+const ALL = {}; // the whole picture
 const CAMS = ['uCamX', 'uCamY', 'uCamZ'];
 
 const _n3 = new THREE.Matrix3(),

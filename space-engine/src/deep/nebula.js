@@ -6,6 +6,7 @@
    at all in the middle.
    Real nebulas are light years across. This one is shrunk to 32 million km, so that it can be crossed in a couple of
    minutes. */
+import * as Grain from '../picture/grain.js';
 import * as THREE from 'three';
 import {
   MOBILE,
@@ -47,6 +48,7 @@ const N = 128,
 export const heart = new V3(0.02, 0.05, 0.02);
 
 const U = {
+  ...Grain.U,
   tV: { value: null },
   tNoise: { value: W.tNoise.value },
   uO: { value: new V3() },
@@ -69,7 +71,7 @@ uniform vec3 uO, uX, uY, uZ;
 uniform float uT, uK, uHeat, uGold;
 uniform vec3 uAx;
 varying vec2 vUv;
-float nz(vec3 p){ return texture(tNoise,p).r; } float ign(){ return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))); }\n`;
+float nz(vec3 p){ return texture(tNoise,p).r; } ${Grain.GLSL}float ign(){ return grain(); }\n`;
 
 export const NEB_FS =
   HEAD +
@@ -82,7 +84,7 @@ void main(){
     gl_FragColor=vec4(0.0,0.0,0.0,1.0);
     return;
   }
-  const int NS=${MOBILE ? 76 : 120}; float ln=t1-t0, T=1.0, t=t0+ln*ign()*0.8/float(NS), was=0.0; int fine=0; vec3 c=vec3(0.0);
+  const int NS=${Grain.steps(MOBILE ? 76 : 120)}; float ln=t1-t0, T=1.0, t=t0+ln*ign()*0.8/float(NS), was=0.0; int fine=0; vec3 c=vec3(0.0);
   for(int i=0;i<NS;i++){
     float base=ln/float(NS), dt=min(base,0.010+(t-t0)*0.045);
     if(ln<0.6) dt=base;
@@ -140,7 +142,7 @@ void main(){
   }
   h=sqrt(h);
   float t0=max(-b-h,0.0), t1=-b+h;
-  const int NS=${MOBILE ? 52 : 80};
+  const int NS=${Grain.steps(MOBILE ? 52 : 80)};
   float dt=(t1-t0)/float(NS), t=t0+dt*ign(), T=1.0;
   vec3 c=vec3(0.0);
   for(int i=0;i<NS;i++){

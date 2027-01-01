@@ -6,6 +6,7 @@
      the ship and the aim  ask moved(), which terrain.js adds to the height of the ground
    A square has no size of its own: its unit is a few metres for a shot from close by, and more for one from high up.
    When there are too many, the one furthest from you goes back into the planet's own record as plain craters. */
+import { Budget } from '../engine/budget.js';
 import * as THREE from 'three';
 import { R, V3, V4, MOBILE } from '../engine/world.js';
 import { Cells, N, CELL, SPAN, HALF } from './cells.js';
@@ -401,7 +402,8 @@ export function makeFields(B, U, natural, landAt = () => null) {
         }
         // digging goes on every frame; its pictures follow thirty times a second at most
         f.wait = (f.wait || 0) - dt;
-        if (f.wait <= 0.004 && c.flush((x, y, w, h) => put(c, f.layer, x, y, w, h))) f.wait = 1 / 30;
+        if (f.wait <= 0.004 && (c.dirty.indexOf(1) < 0 || Budget.take('dig')) && c.flush((x, y, w, h) => put(c, f.layer, x, y, w, h)))
+          f.wait = 1 / 30;
         U.uWnO.value[i].set(f.at.x - eye.x, f.at.y - eye.y, f.at.z - eye.z, f.km);
         U.uWnX.value[i].set(f.X.x / f.km, f.X.y / f.km, f.X.z / f.km, f.layer);
         U.uWnZ.value[i].set(f.Z.x / f.km, f.Z.y / f.km, f.Z.z / f.km, 0);

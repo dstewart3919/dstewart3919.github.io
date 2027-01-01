@@ -3,12 +3,14 @@
    ray marches through it at a small size (post.js lays it over the picture); it stops at whatever solid thing the ray
    meets first.
    Lengths in the world's radii, in its own directions. */
+import * as Grain from '../picture/grain.js';
 import { R, MOBILE, V3, sstep, clamp, state, V4 } from '../engine/world.js';
 import { W } from '../air/weather.js';
 
 const NB = 9;
 
 export const U = {
+  ...Grain.U,
   tNoise: { value: W.tNoise.value },
   tDepth: { value: null },
   uLogFar: { value: 1 },
@@ -40,6 +42,7 @@ varying vec2 vUv;
 float nz(vec3 p){
   return texture(tNoise,p).r;
 }
+${Grain.GLSL}
 void main(){
   gl_FragColor=vec4(0.0,0.0,0.0,1.0);
   vec3 rz=uZ+(vUv.x*2.0-1.0)*uX+(vUv.y*2.0-1.0)*uY;
@@ -52,8 +55,8 @@ void main(){
   float dz=texture2D(tDepth,vUv).r;
   if(dz<0.99999) t1=min(t1,(pow(uLogFar+1.0,dz)-1.0)/zl/uScale);
   if(t1<=t0) return;
-  const int NS=${MOBILE ? 26 : 42};
-  float dt=(t1-t0)/float(NS), t=t0+dt*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))), T=1.0, heat=exp(-uAge/20.0)*(1.0-min(0.8*uCold,1.0));
+  const int NS=${Grain.steps(MOBILE ? 26 : 42)};
+  float dt=(t1-t0)/float(NS), t=t0+dt*grain(), T=1.0, heat=exp(-uAge/20.0)*(1.0-min(0.8*uCold,1.0));
   vec3 c=vec3(0.0), hot=mix(vec3(0.95,0.20,0.04),vec3(1.0,0.55,0.20),heat);
   for(int i=0;i<NS;i++){
     vec3 p=uO+rd*t;

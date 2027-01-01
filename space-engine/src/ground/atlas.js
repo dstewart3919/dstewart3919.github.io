@@ -6,6 +6,7 @@
      dug earth, the Terrain Destruction System's     assets/dirt.webp                  just after it (DIRT)
      broken rock and lava, rock-smasher's            assets/rock.webp                  just after it (ROCK_AT)
    Nothing but the graphics card keeps a copy. */
+import { Budget } from '../engine/budget.js';
 import * as THREE from 'three';
 import { KIT, FIRST_FILE } from '../engine/matkit_data.js';
 import { DUG } from './dirt_data.js';
@@ -63,6 +64,40 @@ export function also(px, first, renderer) {
   send(Atlas.value, px, first);
 }
 
+/** the same after the start, while you may be flying: unpacked away from the page and handed over one layer a frame.
+    All of a group at once is up to 13 MB in one frame (v115). False: it could not be done this way */
+async function layers(url, first, renderer) {
+  try {
+    const r = await fetch(url),
+      as = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' },
+      im = await createImageBitmap(await r.blob(), as),
+      gl = renderer.getContext(),
+      cut = [];
+    for (let y = 0; y < im.height; y += S) cut.push(createImageBitmap(im, 0, y, S, S, as));
+    const all = await Promise.all(cut);
+    im.close();
+    renderer.initTexture(Atlas.value);
+    const bind = () => renderer.state.bindTexture(gl.TEXTURE_2D_ARRAY, renderer.properties.get(Atlas.value).__webglTexture);
+    for (let i = 0; i < all.length; i++) {
+      await Budget.turn('layer');
+      bind();
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, first + i, S, S, 1, gl.RGBA, gl.UNSIGNED_BYTE, all[i]);
+      all[i].close();
+      renderer.state.unbindTexture();
+    }
+    await Budget.turn('mips');
+    bind();
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    renderer.state.unbindTexture();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 let coming = null;
 
 /** what nobody can see before the first hit. Called when the start is over */
@@ -73,6 +108,7 @@ export const rest = renderer =>
       ['assets/dirt.webp', DIRT],
       ['assets/rock.webp', ROCK_AT],
     ]) {
+      if (await layers(url, first, renderer)) continue;
       const px = imagePixels(await loadImage(url));
       await nextFrame();
       send(Atlas.value, new Uint8Array(px.buffer), first);

@@ -3,6 +3,7 @@
    they land and become loose ground again; a slide carries off what lies on it.
    There is one set of it for all worlds. It lives on the square of ground that was hit last (ground/fields.js), in that
    square's own units, with y up; when another square is hit, what is still in the air is carried over (move). */
+import { later } from '../engine/maps.js';
 import * as THREE from 'three';
 import { MOBILE, V3, V4, LOG_PARS_V, LOG_V, LOG_PARS_F, LOG_F, rand as rr } from '../engine/world.js';
 import { N, CELL, HALF, clamp, mix, smooth, noise } from '../ground/cells.js';
@@ -322,13 +323,8 @@ export const Dirt = {
     pools = [...big, ...med, ...clod, ...slab];
     grit = new Grit(MOBILE ? 5000 : 14000);
     puffs = new Puffs(MOBILE ? 420 : 900);
-    const load = f => {
-      const t = new THREE.TextureLoader().load(f);
-      t.flipY = false;
-      return { value: t };
-    };
-    U.tSA = load('assets/smokeA.webp');
-    U.tSB = load('assets/smokeB.webp');
+    U.tSA = later('assets/smokeA.webp');
+    U.tSB = later('assets/smokeB.webp');
     const mat = (v, f, o = {}, u = {}) =>
       new THREE.ShaderMaterial({ vertexShader: v, fragmentShader: f, uniforms: { ...U, ...u }, side: THREE.DoubleSide, ...o });
     const g = (this.group = new THREE.Group());

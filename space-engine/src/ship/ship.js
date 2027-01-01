@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { R, V3, eye, sunDir, state, clamp, lerp, sstep, LOG_PARS_V, LOG_V, LOG_PARS_F, LOG_F } from '../engine/world.js';
 import { closeHull } from './backs.js';
-import { SHIP_FULL, SHIP_FIRST, ENGINES_OLD, ENGINES_LIT } from '../engine/settings.js';
+import { SHIP_FULL, SHIP_FIRST, ENGINES_OLD, ENGINES_LIT, BRAKE_OFF } from '../engine/settings.js';
 import { EARTH, worldAt } from '../worlds/worlds.js';
 import { Light, sunShare } from '../engine/light.js';
 import { Shafts } from './shafts.js';
@@ -25,6 +25,7 @@ import * as Depths from './depths.js';
 import * as SunDive from '../sun/sundive.js';
 import * as Plunge from '../deep/plunge.js';
 import * as Skip from './skip.js';
+import { hull as shadeHull } from '../ground/landshade.js';
 import * as Edge from '../deep/edge.js';
 import * as Deep from '../deep/deepsky.js';
 
@@ -35,6 +36,10 @@ const sunLight = new THREE.DirectionalLight(0xfff2e0, 3.2),
 const _bc = new V3(),
   _bd = new V3();
 scene.add(sunLight, sunLight.target, fill, blaze, blaze.target, Feel.bounce, Feel.bounce.target, Feel.hull, Feel.loose);
+const _bx = new THREE.Vector4(),
+  _bm = new THREE.Matrix4(),
+  size = new THREE.Box3(); // of the model, as the model measures
+let body = null;
 const holder = new THREE.Group(),
   tilt = new THREE.Group();
 holder.add(tilt);
@@ -147,6 +152,8 @@ export const Ship = {
   vd: null,
   slip: 0,
   kick: 0,
+  cave: false,
+  had: new V3(),
   gx: 0,
   ga: 0,
   v0: 0,
@@ -175,6 +182,16 @@ export const Ship = {
     });
     tilt.add(model);
     this.model = model;
+    shadeHull(model, () => holder.visible, sunLight);
+    body = model;
+    model.updateWorldMatrix(true, true);
+    const back = model.matrixWorld.clone().invert(),
+      one = new THREE.Box3();
+    model.traverse(o => {
+      if (!o.isMesh) return;
+      o.geometry.computeBoundingBox();
+      size.union(one.copy(o.geometry.boundingBox).applyMatrix4(back.clone().multiply(o.matrixWorld)));
+    });
     jets = makeThrust(ENGINES_LIT ? 0.35 : 0);
     {
       const g = new THREE.Group();
@@ -526,6 +543,22 @@ export const Ship = {
         this.fovK = 7 * this.kick + 3.5 * Math.max(0, this.ga);
       }
     }
+    /* v123: coming down by hand, the ship never falls faster than its height allows: about 19 s from 100 km to the
+       ground on full boost, whatever speed it brings. Level flight is as fast as ever. (Before, its speed trailed
+       behind its height, and from space on boost it was in the sea before it had slowed) */
+    this.brake = 0;
+    if (!BRAKE_OFF && !this.auto && !w.star && !w.deep && !this.under && !this.sub && !this.ice && !(sh && sh.inside)) {
+      const h = Math.max(0, this.alt),
+        sink = -(slides ? this.vd : this.f).dot(up) * this.speed,
+        may = 0.5 + 0.2 * h + 0.00012 * h * h;
+      if (sink > may) {
+        const was = this.speed,
+          fit = (this.speed * may) / sink;
+        this.speed = Math.min(fit * 2.5, fit + (this.speed - fit) * Math.exp(-dt * 6));
+        this.brake = clamp((was - this.speed) / Math.max(dt, 1e-4) / Math.max(was, 0.1), 0, 1);
+        state.shake = Math.max(state.shake, 0.22 * this.brake * airK); // the air pushing back
+      }
+    }
     this.pos.addScaledVector(slides ? this.vd : this.f, this.speed * dt);
     if (this.ice) {
       const hit = Ice.bump(this.pos, 0.022);
@@ -567,7 +600,16 @@ export const Ship = {
         }
       }
     } // it floats on the metal
-    else if (this.alt < gear(this.at) && !(sh && sh.inside)) {
+    else if (w.ground && (w.ground.room * w.s < 2 * gear(w) || (this.cave && this.alt < -0.05)) && !(sh && sh.inside)) {
+      // up against a roof of rock: down from it, or back where it gets too low (deform.js: undercut)
+      const low = 2 * gear(w) - w.ground.room * w.s;
+      if (w.ground.room < 1e8 && this.alt - low > gear(w)) this.pos.addScaledVector(up, -low);
+      else {
+        this.pos.copy(this.had);
+        this.speed *= Math.exp(-dt * 6);
+      }
+      this.alt = altitude(this.pos);
+    } else if (this.alt < gear(this.at) && !(sh && sh.inside)) {
       this.pos.addScaledVector(up, gear(this.at) - this.alt);
       this.alt = gear(this.at);
       if (this.f.dot(up) < 0) {
@@ -580,6 +622,8 @@ export const Ship = {
         this.speed = 0;
       }
     }
+    this.cave = !!(w.ground && w.ground.room < 1e8); // under a roof of rock
+    this.had.copy(this.pos);
     // re-entry heating: fast and deep in the air
     const air = w.air ? Math.exp((-Math.max(0, this.alt) * 5) / w.air.km) : 0,
       want =
@@ -737,6 +781,9 @@ export const Ship = {
           ),
           k,
         );
+      if (this.cave && w.state.phase !== 'gone')
+        // the camera stays in the hollow with it
+        for (let k = 0; k < 6 && (w.altitude(this.camPos) < 0.006 || w.ground.room * w.s < 0.006); k++) this.camPos.lerp(this.pos, 0.3);
       const ca = w.state.phase === 'gone' || this.under ? 1 : w.altitude(this.camPos);
       if (w.Surf && !this.under) Wade.eye(this, w, dt);
       if (ca < 0.004 && !(w.Surf && Wade.on) && !(this.sh && this.sh.inside)) this.camPos.addScaledVector(up, 0.004 - ca);
@@ -886,7 +933,29 @@ export const Ship = {
       holder.visible = on;
     }
   },
-  /** put the bending cones where the ship is, just before the picture is drawn */
+  /** what part of the picture it takes up, 0 to 1 from the lower left: {x0, y0, x1, y1}, or null (post.js) */
+  box(camera) {
+    if (!holder.visible) return null;
+    _bm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(body.matrixWorld);
+    const b = { x0: 1, y0: 1, x1: 0, y1: 0 };
+    for (let i = 0; i < 8; i++) {
+      const p = _bx
+        .set(i & 1 ? size.max.x : size.min.x, i & 2 ? size.max.y : size.min.y, i & 4 ? size.max.z : size.min.z, 1)
+        .applyMatrix4(_bm);
+      if (p.w < 1e-6) return { x0: 0, y0: 0, x1: 1, y1: 1 }; // part of it stands behind the eye
+      const x = 0.5 + (0.5 * p.x) / p.w,
+        y = 0.5 + (0.5 * p.y) / p.w;
+      b.x0 = Math.min(b.x0, x);
+      b.x1 = Math.max(b.x1, x);
+      b.y0 = Math.min(b.y0, y);
+      b.y1 = Math.max(b.y1, y);
+    }
+    b.x0 = Math.max(0, b.x0);
+    b.y0 = Math.max(0, b.y0);
+    b.x1 = Math.min(1, b.x1);
+    b.y1 = Math.min(1, b.y1);
+    return b.x1 - b.x0 < 1e-4 || b.y1 - b.y0 < 1e-4 ? null : b;
+  },
   bendAt(camera) {
     ext.updateWorldMatrix(true, false);
     Mach.place(ext, camera);

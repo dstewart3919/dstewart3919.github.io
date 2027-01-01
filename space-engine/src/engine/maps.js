@@ -2,8 +2,9 @@
      heights   the height map is read in a worker (maps.worker.js), or here where that cannot be done
      feed      a colour map is handed to the graphics chip in strips, one a frame, instead of all at once. The strips
                are cut out of the unpacked picture away from the page */
+import { Budget } from './budget.js';
 import * as THREE from 'three';
-import { loadImage, imagePixels } from './world.js';
+import { loadImage, imagePixels, loadTex } from './world.js';
 
 export const nextFrame = () =>
   new Promise(f => {
@@ -69,6 +70,7 @@ export function heights(url) {
 
 /** t: a texture from loadTex (world.js). Afterwards it is on the chip and three.js only binds it */
 export async function feed(r, t, STRIP = 256) {
+  const mips = t.generateMipmaps;
   const im = t.image,
     gl = r.getContext();
   if (!(typeof ImageBitmap !== 'undefined' && im instanceof ImageBitmap) || r.properties.get(t).__webglInit) {
@@ -77,7 +79,7 @@ export async function feed(r, t, STRIP = 256) {
   }
   const W = im.width,
     H = im.height,
-    levels = Math.floor(Math.log2(Math.max(W, H))) + 1;
+    levels = mips ? Math.floor(Math.log2(Math.max(W, H))) + 1 : 1;
   let id = null;
   const bind = () => {
     r.state.activeTexture(gl.TEXTURE0);
@@ -92,7 +94,7 @@ export async function feed(r, t, STRIP = 256) {
     P(gl.TEXTURE_WRAP_S, t.wrapS === THREE.RepeatWrapping ? gl.REPEAT : gl.CLAMP_TO_EDGE);
     P(gl.TEXTURE_WRAP_T, t.wrapT === THREE.RepeatWrapping ? gl.REPEAT : gl.CLAMP_TO_EDGE);
     P(gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    P(gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    P(gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
     const an = gl.getExtension('EXT_texture_filter_anisotropic');
     if (an && t.anisotropy > 1)
       gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(t.anisotropy, r.capabilities.getMaxAnisotropy()));
@@ -101,6 +103,7 @@ export async function feed(r, t, STRIP = 256) {
     for (let i = 0; i < cut.length; i++) {
       const s = await cut[i];
       await nextFrame();
+      await Budget.turn('strip');
       bind();
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -109,8 +112,9 @@ export async function feed(r, t, STRIP = 256) {
       s.close();
     }
     await nextFrame();
+    if (mips) await Budget.turn('mips');
     bind();
-    gl.generateMipmap(gl.TEXTURE_2D);
+    if (mips) gl.generateMipmap(gl.TEXTURE_2D);
     Object.assign(r.properties.get(t), { __webglTexture: id, __webglInit: true, __version: t.version });
     info.strips++;
     await nextFrame();
@@ -120,4 +124,17 @@ export async function feed(r, t, STRIP = 256) {
     info.whole++;
   } // handed over whole when it is first drawn, as before
   return t;
+}
+
+export const Chip = { r: null }; // the renderer (main.js)
+
+/** a picture that is wanted some time later: { value } for a shader, an empty one until the real one is on the chip.
+    It goes over in strips, so that it can come in the middle of a flight (v115) */
+export function later(url, flip = false, look = () => {}) {
+  const u = { value: new THREE.Texture() };
+  loadTex(url, flip)
+    .then(t => (look(t), Chip.r ? feed(Chip.r, t) : t))
+    .then(t => (u.value = t))
+    .catch(e => console.warn('picture', url, e));
+  return u;
 }

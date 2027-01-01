@@ -44,7 +44,16 @@ onmessage = e => {
   }
   if (op === 'patch') {
     const p = w.H.patch(arg);
-    postMessage({ id, res: p }, [p.pos.buffer, p.nor.buffer, p.uv.buffer, p.aH.buffer, p.aCut.buffer, p.aBurn.buffer, p.aS.buffer]);
+    postMessage({ id, res: p }, [
+      p.pos.buffer,
+      p.nor.buffer,
+      p.uv.buffer,
+      p.aH.buffer,
+      p.aCut.buffer,
+      p.aBurn.buffer,
+      p.aS.buffer,
+      ...(p.tile ? [p.tile.buffer, p.aMo.buffer, ...(p.deep ? [p.deep.buffer] : [])] : []),
+    ]);
     return;
   }
   if (op === 'rivers') {

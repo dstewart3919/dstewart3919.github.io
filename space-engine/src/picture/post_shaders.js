@@ -1,7 +1,7 @@
 /* The shaders of the picture's passes (post.js runs them): the edges smoothed, the air, the glow, the sun's rays, light
    shafts, heat haze, and the last pass that puts it all together. */
 import { WEATHER_GLSL } from '../air/weather.js';
-import { LOOK_OLD } from '../engine/settings.js';
+import { LOOK_OLD, CLIMB_OLD, AIR_STEPS_OLD } from '../engine/settings.js';
 import { LIGHT_GLSL } from '../engine/light.js';
 import { FOLD_GLSL } from '../jump/rift.js';
 import { CRUSH_GLSL } from '../sun/crush.js';
@@ -9,7 +9,9 @@ import { WARP_GLSL, PULSE_GLSL } from '../destroy/waves.js';
 import { CLOUD_UP } from '../air/clouds.js';
 import { BOLT_GLSL } from '../air/storms.js';
 import * as Heat from '../destroy/heatwave.js';
+import { LOCAL } from './local.js';
 import * as Air from '../air/airtable.js';
+import * as Sky from '../air/skytable.js';
 import { R, ATMO_TOP, MOBILE } from '../engine/world.js';
 
 /* Edge smoothing (after Timothy Lottes' FXAA): the finished picture carries its brightness in alpha; where brightness
@@ -37,6 +39,73 @@ export const NS = MOBILE ? 8 : 12,
   NC = MOBILE ? 14 : 22;
 export const AIR_TABLE = Air.choose(NL);
 
+const AIR_WAY = `
+vec2 rsi(vec3 o, vec3 d, float r){
+  float b=dot(o,d), c=dot(o,o)-r*r, h=b*b-c;
+  if(h<0.0) return vec2(1e9,-1e9);
+  h=sqrt(h);
+  return vec2(-b-h,-b+h);
+}
+const vec3 OZ=vec3(0.65e-3,1.88e-3,0.085e-3)*0.95;
+// the sunlight that the air between t0 and t1 along rd sends to the eye (sR, sM: once scattered; sS: over and over), and how much air that is
+void airWay(vec3 rd, float t0, float t1, float Hr, float Hm, float thinA, float RAx, out vec3 sR, out vec3 sM, out vec3 sS, out vec3 oZ){
+  sR=sM=sS=vec3(0.0);
+  float eR=length(uEye);
+  // short steps near the eye, where the air is thick, long ones far off
+  float L=t1-t0, pw=mix(1.0,2.1,(1.0-smoothstep(20.0,90.0,eR-R))*smoothstep(60.0,400.0,L));
+  float oR=0.0, oM=0.0, oO=0.0;
+  /* v85: a short way through air that hardly changes along it needs two or three steps, not all of them. half_: how much of a step's own air stands before it; it makes a few long steps dim the light exactly as many short ones did */
+  float ns_=${Air.OLD ? `float(${NS})` : `clamp(ceil(max(L/18.0,abs(length(uEye+rd*t0)-length(uEye+rd*t1))/${(30 / NS).toFixed(1)})),2.0,float(${NS}))`}, half_=0.5+0.5*ns_/float(${NS});
+  float xb=0.0;
+  for(int i=0;i<${NS};i++){
+    if(float(i)>=ns_) break;
+    float xa=xb; // where one step ends the next begins: worked out once
+    xb=float(i+1)/ns_;
+    if(pw!=1.0) xb=pow(xb,pw);
+    float dt=(xb-xa)*L;
+    vec3 p=uEye+rd*(t0+0.5*(xa+xb)*L);
+    float h=max(length(p)-R,uBase-0.5);
+    float air=step(uBase,length(p)-R);                     // no air inside the planet: pits and through-holes are seen clearly
+    float dR=exp(-h/Hr)*dt*air*thinA, dM=exp(-h/Hm)*dt*air*thinA; float dO=max(0.0,1.0-abs(h-25.0)/15.0)*dt*uOz;
+    float lR=0.0, lM=0.0, lO=0.0, bq=-dot(p,uSun), dusk=bq>0.0 ? smoothstep(R-6.0,R+14.0,sqrt(max(dot(p,p)-bq*bq,0.0))) : 1.0; // dusk: 0 where the planet stands before the sun. There no light has to be followed
+    if(${AIR_TABLE ? 'thinA==1.0' : 'false'}){
+      vec3 l=airToSun(p);
+      lR=l.x;
+      lM=l.y;
+      lO=l.z*uOz;
+    }
+    /* looked up, not added up again (airtable.js) */ else if(dusk>0.0) {
+      vec2 l=rsi(p,uSun,RAx);
+      float ldt=l.y/float(${NL});
+    for(int j=0;j<${NL};j++){
+      vec3 q=p+uSun*(float(j)+0.5)*ldt;
+      float hq=max(length(q)-R,-30.0);
+      lR+=exp(-hq/Hr)*ldt*thinA;
+      lM+=exp(-hq/Hm)*ldt*thinA;
+      lO+=max(0.0,1.0-abs(hq-25.0)/15.0)*ldt*uOz;
+    }
+    }
+    ${
+      AIR_STEPS_OLD
+        ? 'vec3 seen=exp(-(uBR*(oR+dR*half_)+uBM*1.1*(oM+dM*half_)+OZ*(oO+dO*half_)));'
+        : `/* what is left of the light of this whole step at the eye, exactly: the mean of exp(-x) along it. Up to v121 a step was
+       dimmed as if all of it stood at its far end. In 8 steps that made the sky over the horizon up to 45 % too dark and
+       the ground below it 20 %: a band. This comes to within 1 or 2 % of 200 steps */
+    vec3 dX=uBR*dR+uBM*1.1*dM+OZ*dO;
+    vec3 seen=exp(-(uBR*oR+uBM*1.1*oM+OZ*oO))*mix((1.0-exp(-dX))/max(dX,vec3(1e-4)),1.0-0.5*dX,step(dX,vec3(1e-2)));`
+    }
+    oR+=dR;
+    oM+=dM;
+    oO+=dO;
+    vec3 att=seen*exp(-(uBR*lR+uBM*1.1*lM+OZ*lO));
+    att*=dusk;
+    vec3 sL=sunAt(p,uSun);
+    att*=sL;   // no sunlight through the planet itself
+    sS+=(uBR*dR+uBM*dM)*seen*sL*smoothstep(-0.16,0.30,dot(normalize(p),uSun)); sR+=dR*att; sM+=dM*att; }
+  oZ=vec3(oR,oM,oO);
+}
+`;
+
 /* The air. Built in four sizes (AIRS in post.js), as the last pass is:
      CLOUDS  the world has weather of its own (the Earth). With MARCH too: the clouds are followed here, from high up;
              without, they come from their own picture (clouds.js)
@@ -56,6 +125,8 @@ ${CLOUD_UP}
 ${LIGHT_GLSL}
 const float R=${R}.0, RA=${R + ATMO_TOP}.0, RC0=${R + 2.5}, RC1=${R + 9.5};
 ${Air.GLSL}
+${AIR_WAY}
+${Sky.GLSL}
 // the air of the world in view (worlds.js): uBR gas, uBM dust or mist, uMc its colour, uHs how high each reaches; uWs: the world's scale
 // Venus: a lid of cloud (uShell: height, how solid, on). Seen from above it is a bright planet; from below, a glowing orange ceiling
 ${BOLT_GLSL}
@@ -77,12 +148,6 @@ vec3 lid(vec3 p, bool under){
 }
 #endif
 Wx wx0(vec3 n){ if(uClouds>0.5) return wxAt(n); Wx w; w.off=vec3(0.0); w.clear=w.pile=w.lift=0.0; return w; }
-vec2 rsi(vec3 o, vec3 d, float r){
-  float b=dot(o,d), c=dot(o,o)-r*r, h=b*b-c;
-  if(h<0.0) return vec2(1e9,-1e9);
-  h=sqrt(h);
-  return vec2(-b-h,-b+h);
-}
 float hash(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
 // c0, c1: bottom and top of the cloud layer where this ray meets it (the layer is raised over a hit)
 float density(vec3 p, float c, float c0, float c1){
@@ -98,17 +163,22 @@ void main(){
   vec3 rd=normalize(uCamZ+(vUv.x*2.0-1.0)*uCamX+(vUv.y*2.0-1.0)*uCamY);
   float tScene=dz>=0.99999?1e9:(pow(uLogFar+1.0,dz)-1.0)/dot(rd,normalize(uCamZ))/uWs;
   if(tScene>4e5) em*=smoothstep(0.12,0.3,acos(clamp(dot(rd,uSun),-1.0,1.0)));      // the sun has rays of its own
-  if(uAtmoK<0.001){ gl_FragColor=vec4(col,1.0+em); return; }
+  float solid=tScene>1e8 ? 0.5 : 1.0-0.5*smoothstep(150.0,600.0,length(uEye)-R); // how far the last pass may lift what is dark here (local.js): not the sky, nor the globe from orbit
+  if(uAtmoK<0.001){ gl_FragColor=vec4(col,max(solid,step(0.001,em))+em); return; }
   float eR0=length(uEye);
 #ifndef LID
   /* v99: a ray that never meets the air has nothing to add up. (Over a hit the air stands higher: then all is worked out) */
   if(uWmax<=1.0 && eR0>RA+1.0 && rsi(uEye,rd,RA+1.0).y<0.0){
     if(uOz>0.5) col+=vec3(0.0010,0.0019,0.0030)*exp(-(eR0-R)/60.0)*uAtmoK*(0.6+1.4*exp(-max(dot(rd,uEye)/eR0,0.0)*5.0));
-    gl_FragColor=vec4(col,1.0+em);
+    gl_FragColor=vec4(col,max(solid,step(0.001,em))+em);
     return;
   }
 #endif
-  float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))+fract(uTime*7.0)*0.0);
+  
+#ifdef MARCH
+  float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
+#endif
+
   // ---- clouds: a shell of weather between 2.5 and 9.5 km, marched where the ray crosses it
   float eR=length(uEye), tca=-dot(uEye,rd);
   float cAlpha=0.0, tCloudHit=tScene; vec3 cCol=vec3(0.0);
@@ -183,7 +253,10 @@ void main(){
     cAlpha=(1.0-T)*uAtmoK; if(ws>0.0) tCloudHit=tw/ws; col=col*(1.0-cAlpha)+cCol*uAtmoK; }
 #endif
 #endif
-  float tEnd=mix(tScene,min(tCloudHit,tScene),cAlpha), inLid=0.0; vec3 lidC=vec3(0.0);
+  // behind a cloud that lets some light through the way goes on to where the air ends, not to infinity: up to v121 a cloud
+  // against the sky had steps for an edge
+  float tFar=min(tScene,uWmax>1.0 ? R*0.5+eR : max(rsi(uEye,rd,RA).y,0.0));
+  float tEnd=cAlpha>0.0 ? mix(tFar,min(tCloudHit,tFar),cAlpha) : tScene, inLid=0.0; vec3 lidC=vec3(0.0);
 #ifdef LID
   if(uShell.z>0.5){
     vec2 q=rsi(uEye,rd,R+uShell.x);
@@ -214,65 +287,47 @@ void main(){
   float Hr=uHs.x*s, Hm=uHs.y*s, thinA=pow(s,-0.72), RAx=min(R+(RA-R)*s,R+1100.0);
   vec2 a=rsi(uEye,rd,RAx); float t0=max(a.x,0.0), t1=min(a.y,tEnd);
   vec2 gr=rsi(uEye,rd,R+uBase);
-  if(gr.x>0.0) t1=min(t1,gr.x);
+  bool land=gr.x>0.0 && gr.x<1e8;      // this way the ground is met. (A way that misses it gives 1e9, which up to v121 passed for ground: a line across the sky)
+  if(land) t1=min(t1,gr.x);
   else if(gr.y>0.0 && gr.y<1e8) t0=max(t0,gr.y);     // the air stops at the old surface, so a deep pit is not sampled as if it were full of haze
   if(t1>t0){
-    // short steps near the eye, where the air is thick, long ones far off
-    float L=t1-t0, pw=mix(1.0,2.1,(1.0-smoothstep(20.0,90.0,eR-R))*smoothstep(60.0,400.0,L));
-    vec3 sR=vec3(0.0), sM=vec3(0.0), sS=vec3(0.0);
-    float oR=0.0, oM=0.0, oO=0.0;
-    const vec3 OZ=vec3(0.65e-3,1.88e-3,0.085e-3)*0.95;
-    /* v85: a short way through air that hardly changes along it needs two or three steps, not all of them. half_: how much of a step's own air stands before it; it makes a few long steps dim the light exactly as many short ones did */
-    float ns_=${Air.OLD ? `float(${NS})` : `clamp(ceil(max(L/18.0,abs(length(uEye+rd*t0)-length(uEye+rd*t1))/${(30 / NS).toFixed(1)})),2.0,float(${NS}))`}, half_=0.5+0.5*ns_/float(${NS});
-    float xb=0.0;
-    for(int i=0;i<${NS};i++){
-      if(float(i)>=ns_) break;
-      float xa=xb; // where one step ends the next begins: worked out once
-      xb=float(i+1)/ns_;
-      if(pw!=1.0) xb=pow(xb,pw);
-      float dt=(xb-xa)*L;
-      vec3 p=uEye+rd*(t0+0.5*(xa+xb)*L);
-      float h=max(length(p)-R,uBase-0.5);
-      float air=step(uBase,length(p)-R);                     // no air inside the planet: pits and through-holes are seen clearly
-      float dR=exp(-h/Hr)*dt*air*thinA, dM=exp(-h/Hm)*dt*air*thinA; float dO=max(0.0,1.0-abs(h-25.0)/15.0)*dt*uOz;
-      float lR=0.0, lM=0.0, lO=0.0, bq=-dot(p,uSun), dusk=bq>0.0 ? smoothstep(R-6.0,R+14.0,sqrt(max(dot(p,p)-bq*bq,0.0))) : 1.0; // dusk: 0 where the planet stands before the sun. There no light has to be followed
-      if(${AIR_TABLE ? 's==1.0' : 'false'}){
-        vec3 l=airToSun(p);
-        lR=l.x;
-        lM=l.y;
-        lO=l.z*uOz;
-      }
-      /* looked up, not added up again (airtable.js) */ else if(dusk>0.0) {
-        vec2 l=rsi(p,uSun,RAx);
-        float ldt=l.y/float(${NL});
-      for(int j=0;j<${NL};j++){
-        vec3 q=p+uSun*(float(j)+0.5)*ldt;
-        float hq=max(length(q)-R,-30.0);
-        lR+=exp(-hq/Hr)*ldt*thinA;
-        lM+=exp(-hq/Hm)*ldt*thinA;
-        lO+=max(0.0,1.0-abs(hq-25.0)/15.0)*ldt*uOz;
-      }
-      }
-      vec3 seen=exp(-(uBR*(oR+dR*half_)+uBM*1.1*(oM+dM*half_)+OZ*(oO+dO*half_)));
-      oR+=dR;
-      oM+=dM;
-      oO+=dO;
-      vec3 att=seen*exp(-(uBR*lR+uBM*1.1*lM+OZ*lO));
-      att*=dusk;
-      vec3 sL=sunAt(p,uSun);
-      att*=sL;   // no sunlight through the planet itself
-      sS+=(uBR*dR+uBM*dM)*seen*sL*smoothstep(-0.16,0.30,dot(normalize(p),uSun)); sR+=dR*att; sM+=dM*att; }
+    vec3 sR=vec3(0.0), sM=vec3(0.0), sS=vec3(0.0), oZ=vec3(0.0);
     float mu=dot(rd,uSun), g=0.76;
-    float pR=0.0596831*(1.0+mu*mu), pM=0.1193662*((1.0-g*g)*(1.0+mu*mu))/((2.0+g*g)*pow(1.0+g*g-2.0*g*mu,1.5));
+    float pR=0.0596831*(1.0+mu*mu);
+    if(uSky.w>0.5) skyAt(rd,mu,t1,sS,sM,oZ);
+    else {
+      airWay(rd,t0,t1,Hr,Hm,thinA,RAx,sR,sM,sS,oZ);
+      sS=sS*uMs*0.42+sR*uBR*pR;
+      sM*=uBM;
+    }
+    float oR=oZ.x, oM=oZ.y, oO=oZ.z;
+    float pM=0.1193662*((1.0-g*g)*(1.0+mu*mu))/((2.0+g*g)*pow(1.0+g*g-2.0*g*mu,1.5));
     vec3 trans=exp(-(uBR*oR+uBM*1.1*oM+OZ*oO));
     if(tScene>1e8) trans=mix(vec3(dot(trans,vec3(0.15,0.6,0.25))),trans,smoothstep(-0.25,-0.02,dot(uEye/eR,uSun)));   // by night the stars fade towards the horizon, they do not turn orange
-    float Isun=15.0*(gr.x>0.0 ? mix(${LOOK_OLD ? '1.0' : 'mix(1.0,mix(0.26,1.0,smoothstep(70.0,620.0,t1-t0)),smoothstep(0.3,9.0,length(uEye)-R))'},0.10,smoothstep(40.0,600.0,length(uEye)-R))*(1.0-0.85*ash)*(tScene>gr.x+25.0 ? 0.3 : 1.0) : 1.0);     // looking down from orbit: less haze over the ground, so burnt land reads dark; the limb keeps its glow
-    col=mix(col,col*trans+Isun*(sS*uMs*0.42+sR*uBR*pR+sM*uBM*(uClouds>0.5 ? vec3(pM) : mix(uMc,vec3(0.50,0.66,0.98),0.8*smoothstep(0.86,0.995,mu))*(0.040+0.030*mu*mu+0.10*smoothstep(0.80,1.0,mu)))),uAtmoK);
+    ${
+      CLIMB_OLD || LOOK_OLD
+        ? `float veil=mix(${LOOK_OLD ? '1.0' : 'mix(1.0,mix(0.26,1.0,smoothstep(70.0,620.0,t1-t0)),smoothstep(0.3,9.0,length(uEye)-R))'},0.10,smoothstep(40.0,600.0,length(uEye)-R));`
+        : `/* how much of the air's own light lies over the ground. Near the ground it goes by distance. Higher up by how much air the
+       way goes through (oR, as km of air at sea level: some 8 straight down, 280 at the horizon), which is the same from 30 km as from
+       orbit: so the land keeps its colours on the way up. Up to v120 it went by height, and the land was blue until 600 km. */
+    float hi_=smoothstep(3.0,30.0,length(uEye)-R);
+    float veil=mix(mix(1.0,mix(0.26,1.0,smoothstep(70.0,620.0,t1-t0)),smoothstep(0.3,9.0,length(uEye)-R)),mix(0.11,1.0,smoothstep(12.0,210.0,oR)),hi_);
+`
+    }
+    float Isun=15.0*(land || tScene<a.y ? veil*(1.0-0.85*ash)*(tScene>gr.x+25.0 ? 0.3 : 1.0) : 1.0);     // looking down from orbit: less haze over the ground, so burnt land reads dark; the limb keeps its glow
+    col=mix(col,col*trans+Isun*(sS+sM*(uClouds>0.5 ? vec3(pM) : mix(uMc,vec3(0.50,0.66,0.98),0.8*smoothstep(0.86,0.995,mu))*(0.040+0.030*mu*mu+0.10*smoothstep(0.80,1.0,mu)))),uAtmoK);
   }
   if(inLid>0.0) col=mix(col,lidC,inLid);
   if(uOz>0.5) col+=vec3(0.0010,0.0019,0.0030)*exp(-max(eR-R,0.0)/60.0)*uAtmoK*(0.6+1.4*exp(-max(dot(rd,uEye)/eR,0.0)*5.0));   // the night sky is not quite black
-  gl_FragColor=vec4(col,1.0+em);
+  gl_FragColor=vec4(col,max(solid,step(0.001,em))+em);
 }`;
+
+/** the table of the sky (skytable.js): the same sum as above, for a few thousand directions and distances */
+export const SKY_FS = Sky.table(`
+${LIGHT_GLSL}
+const float R=${R}.0, RA=${R + ATMO_TOP}.0;
+${Air.GLSL}
+${AIR_WAY}`);
 
 export const DOWN_FS = `uniform sampler2D t; uniform vec2 px; uniform float thr, one; varying vec2 vUv;
 void main(){
@@ -390,6 +445,7 @@ uniform vec2 uPx;
 uniform float uAspect, uSunVis, uTime, uHeat, uHot, uExposure, uDirt, uHotBack;
 uniform vec2 uHotP;
 varying vec2 vUv;
+${LOCAL}
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
 float ring(vec2 p, float r, float w){ return smoothstep(w,0.0,abs(length(p)-r)); }
 #ifdef BENT
@@ -512,6 +568,6 @@ void main(){
     }
 #endif
     // close to the sun: the glass darkens to amber, and the glare presses in from the sides
-  c=aces(c*uExposure); c=pow(c,vec3(1.0/2.2));
+  c=aces(settle(c)*uExposure); c=pow(c,vec3(1.0/2.2));
   float vg=length(vUv-0.5); c*=1.0-0.28*vg*vg; c+=(fract(sin(dot(vUv+fract(uTime),vec2(12.9898,78.233)))*43758.5453)-0.5)/255.0;
   gl_FragColor=vec4(c,dot(c,vec3(0.299,0.587,0.114))); }`;

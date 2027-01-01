@@ -9,6 +9,7 @@
    +z.
    Nothing is simulated: all of it follows from the time, in the shaders. Two small draw calls a body, three for the
    ship. */
+import { hullDress } from '../ground/landshade.js';
 import * as THREE from 'three';
 import { MOBILE, V4, state, clamp, LOG_PARS_V, LOG_V, LOG_PARS_F, LOG_F } from '../engine/world.js';
 import { noiseTex } from '../destroy/billow.js';
@@ -450,6 +451,7 @@ export function heatHull(model) {
       m.onBeforeCompile = s => {
         Object.assign(s.uniforms, U);
         if (own) dress(s);
+        hullDress(s);
         s.vertexShader = s.vertexShader
           .replace('#include <common>', '#include <common>\nattribute vec4 aLead; varying vec4 vLead;')
           .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLead=aLead;');

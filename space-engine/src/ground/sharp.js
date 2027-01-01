@@ -5,6 +5,7 @@
 // to the download. They are laid into one square texture, the window, that follows the camera and changes level with
 // height.
 // Where a tile has not arrived, or with no network at all, the built-in map shows as before. state.sharp turns it off.
+import { Budget } from '../engine/budget.js';
 import * as THREE from 'three';
 import { MOBILE, clamp } from '../engine/world.js';
 
@@ -103,7 +104,7 @@ export function makeSharp(renderer, U) {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, i * PX, j * PX, gl.RGBA, gl.UNSIGNED_BYTE, t.image);
     renderer.state.unbindTexture();
     have.add(z + '/' + x + '/' + y);
-    info.laid++;
+    U.uShC.value.laid = ++info.laid; // the painted land takes note (landcache.js)
   };
   function pump() {
     while (busy < 6 && queue.length) {
@@ -223,7 +224,7 @@ export function makeSharp(renderer, U) {
         pump();
       }
       live = true;
-      for (let k = 0; k < PUTS && todo.length; k++) {
+      for (let k = 0; k < PUTS && todo.length && Budget.take('tile'); k++) {
         const q = todo.shift();
         if (q.z === z) put(q.t, q.x, q.y);
         else k--;

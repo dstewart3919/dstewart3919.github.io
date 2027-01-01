@@ -163,6 +163,7 @@ export function makeHeight(cfg, Deform) {
     out.lo = lo;
     out.la = la;
     out.wet = false;
+    out.lx = out.ly = out.lz = 0;
     if (Land.on && h < 0) {
       floor = h;
       h = 0;
@@ -224,6 +225,14 @@ export function makeHeight(cfg, Deform) {
       rough * Math.min(_s.cut * 0.22 + _s.rim * 0.5, _s.r * 0.05);
     out.cut = _s.cut;
     out.burn = _s.burn;
+    if (_s.lx || _s.ly || _s.lz) {
+      // where the mesh is too coarse to show a wall it must not be folded over either
+      const t = Math.min(1, Math.max(0, (cell / _s.r - 0.005) / 0.009)),
+        k = 1 - t * t * (3 - 2 * t);
+      out.lx = _s.lx * k;
+      out.ly = _s.ly * k;
+      out.lz = _s.lz * k;
+    }
     return out;
   }
   /** how rough the land is, on a map a quarter as fine: how much its heights vary within 25 km. 0..255, 255 *
@@ -450,6 +459,7 @@ export function makeHeight(cfg, Deform) {
       shores = new Float32Array(n3 * n3).fill(9),
       uvs = new Float32Array(n3 * n3 * 2);
     const uC = Math.atan2(n.dir[1], n.dir[0]) / (2 * Math.PI) + 0.5;
+    let lean = false;
     for (let j = 0, k = 0; j < n3; j++)
       for (let i = 0; i < n3; i++, k++) {
         // one extra ring, used for normals
@@ -468,9 +478,10 @@ export function makeHeight(cfg, Deform) {
         if (Land.on) shores[k] = Land.at.km;
         cuts[k] = sg.cut;
         burns[k] = sg.burn;
-        grid[k * 3] = x * r - Cx;
-        grid[k * 3 + 1] = y * r - Cy;
-        grid[k * 3 + 2] = z * r - Cz;
+        grid[k * 3] = x * r - Cx + sg.lx;
+        grid[k * 3 + 1] = y * r - Cy + sg.ly;
+        grid[k * 3 + 2] = z * r - Cz + sg.lz;
+        if (sg.lx || sg.ly || sg.lz) lean = true;
         hs[k] = h;
         let u = sg.lo / (2 * Math.PI) + 0.5;
         if (u - uC > 0.5) u -= 1;
@@ -533,9 +544,10 @@ export function makeHeight(cfg, Deform) {
           y = pos[q * 3 + 1] + Cy,
           z = pos[q * 3 + 2] + Cz,
           l = Math.sqrt(x * x + y * y + z * z) || 1;
-        pos[k * 3] = pos[q * 3] - (x / l) * drop;
-        pos[k * 3 + 1] = pos[q * 3 + 1] - (y / l) * drop;
-        pos[k * 3 + 2] = pos[q * 3 + 2] - (z / l) * drop;
+        // down; but into the rock where walls hang over, or they would hang through the hollows like curtains
+        pos[k * 3] = pos[q * 3] - (lean ? nor[q * 3] * 0.4 : x / l) * drop;
+        pos[k * 3 + 1] = pos[q * 3 + 1] - (lean ? nor[q * 3 + 1] * 0.4 : y / l) * drop;
+        pos[k * 3 + 2] = pos[q * 3 + 2] - (lean ? nor[q * 3 + 2] * 0.4 : z / l) * drop;
         nor[k * 3] = nor[q * 3];
         nor[k * 3 + 1] = nor[q * 3 + 1];
         nor[k * 3 + 2] = nor[q * 3 + 2];
@@ -566,7 +578,20 @@ export function makeHeight(cfg, Deform) {
         z = pos[q * 3 + 2];
       far = Math.max(far, x * x + y * y + z * z);
     }
-    return { pos, nor, uv, aH, aCut, aBurn, aS, sea, far: Math.sqrt(far), lo, hi };
+    return {
+      pos,
+      nor,
+      uv,
+      aH,
+      aCut,
+      aBurn,
+      aS,
+      sea,
+      far: Math.sqrt(far),
+      lo,
+      hi,
+      ...(lean || n.hills ? NONE : thin(pos, nor, aCut, n.C, n.dir, aH)),
+    };
   }
   /** rows j0..j1 of the ground under a lava window (lava.js), N cells across */
   const _lb = { h: 0, cut: 0, burn: 0 },
@@ -592,7 +617,10 @@ export function makeHeight(cfg, Deform) {
       }
     return out;
   }
+  const _ta = { h: 0, cut: 0, burn: 0 };
   return {
+    /** how high a patch's own mesh would stand at a point, by the same sum (terrain.js: sink) */
+    topAt: (x, y, z, cell, hills) => top(sampleGround(x, y, z, cell, _ta, hills || cell)),
     setSea(v) {
       sea = v;
     },
@@ -676,21 +704,109 @@ export function makeHeight(cfg, Deform) {
 const n1 = SEG + 1,
   edge = (e, t) => (e === 0 ? t : e === 1 ? n1 * (n1 - 1) + t : e === 2 ? t * n1 : t * n1 + n1 - 1);
 
-/** the triangles of a patch: the same for every one of them */
-export function patchIndex() {
+const NONE = { aMo: new Float32Array(n1 * n1 + n1 * 4), tile: null, off: [1e9, 1e9, 1e9], deep: null, wet: null };
+/** km: heights from here down to there are kept in a picture too, where there is sea (landcache.js: groundH) */
+export const DEEP = 0.5;
+
+/** the two directions a patch's normals are told by, square to its middle. The same sum as in the shader
+    (terrain_shader.js: groundN) */
+function across(d) {
+  const a = Math.abs(d[2]) < 0.9 ? [-d[1], d[0], 0] : [0, -d[2], d[1]],
+    l = Math.hypot(...a),
+    e = a.map(v => v / l);
+  return [e, [d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]]];
+}
+
+/* A patch can be drawn with every 2nd, 4th or 8th of its points (v121, after Unreal Engine's Landscape), as its fine
+   shape is then told by a picture of its normals, a tile of 33 by 33 (landcache.js keeps them). off: how far its
+   outline is off then, km at most. aMo: how far each point has to sink or rise to lie on the ground made of every 2nd,
+   so that the one can slide into the other. Not for ground that is cut, or hangs over */
+function thin(pos, nor, aCut, C, dir, aH) {
+  for (let q = 0; q < n1 * n1; q++) if (aCut[q] > 0.001) return NONE;
+  const aMo = new Float32Array(n1 * n1 + n1 * 4),
+    off = [0, 0, 0],
+    wet = [false, false, false],
+    l = Math.hypot(...dir),
+    d = dir.map(v => v / l),
+    [e1, e2] = across(d),
+    tile = new Uint8Array(n1 * n1 * 4);
+  for (let q = 0; q < n1 * n1; q++) {
+    const x = nor[q * 3],
+      y = nor[q * 3 + 1],
+      z = nor[q * 3 + 2];
+    if (x * d[0] + y * d[1] + z * d[2] < 0.05) return NONE;
+    const a = Math.round((clamp(x * e1[0] + y * e1[1] + z * e1[2], -1, 1) * 0.5 + 0.5) * 65535),
+      b = Math.round((clamp(x * e2[0] + y * e2[1] + z * e2[2], -1, 1) * 0.5 + 0.5) * 65535);
+    tile[q * 4] = a >> 8;
+    tile[q * 4 + 1] = b >> 8;
+    tile[q * 4 + 2] = a & 255;
+    tile[q * 4 + 3] = b & 255;
+  }
+  for (let k = 0; k < 3; k++) {
+    const s = 2 << k;
+    for (let j = 0; j < n1; j++)
+      for (let i = 0; i < n1; i++) {
+        if (i % s === 0 && j % s === 0) continue;
+        const i0 = Math.min(SEG - s, i - (i % s)),
+          j0 = Math.min(SEG - s, j - (j % s)),
+          u = (i - i0) / s,
+          v = (j - j0) / s,
+          A = (j0 * n1 + i0) * 3,
+          B = A + s * 3,
+          D = A + s * n1 * 3,
+          E = D + s * 3,
+          q = (j * n1 + i) * 3;
+        let m = 0;
+        const ux = pos[q] + C[0],
+          uy = pos[q + 1] + C[1],
+          uz = pos[q + 2] + C[2],
+          ul = Math.hypot(ux, uy, uz) || 1;
+        for (let t = 0; t < 3; t++) {
+          const a = pos[A + t],
+            b = pos[B + t],
+            c = pos[D + t],
+            e = pos[E + t],
+            at = u + v <= 1 ? a + (b - a) * u + (c - a) * v : e + (c - e) * (1 - u) + (b - e) * (1 - v);
+          m += ((at - pos[q + t]) * (t === 0 ? ux : t === 1 ? uy : uz)) / ul;
+        }
+        if (k === 0) aMo[j * n1 + i] = m;
+        off[k] = Math.max(off[k], Math.abs(m));
+        // the sea's colour goes by how deep it is: where that changes fast it needs a picture of its own, or pale lines stand
+        // between patches
+        const g = o => clamp(aH[o / 3], -DEEP, DEEP),
+          h = u + v <= 1 ? g(A) + (g(B) - g(A)) * u + (g(D) - g(A)) * v : g(E) + (g(D) - g(E)) * (1 - u) + (g(B) - g(E)) * (1 - v);
+        if (aH[q / 3] < 0.02 && Math.abs(h - g(q)) > 0.004) wet[k] = true;
+      }
+  }
+  for (let e = 0, k = n1 * n1; e < 4; e++) for (let t = 0; t < n1; t++, k++) aMo[k] = aMo[edge(e, t)];
+  let deep = null;
+  if (wet.some(Boolean)) {
+    deep = new Uint8Array(n1 * n1 * 4);
+    for (let q = 0; q < n1 * n1; q++) {
+      const a = Math.round((clamp(aH[q] / DEEP, -1, 1) * 0.5 + 0.5) * 65535);
+      deep[q * 4] = a >> 8;
+      deep[q * 4 + 2] = a & 255;
+    }
+  }
+  return { aMo, tile, off, deep, wet };
+}
+
+/** the triangles of a patch: the same for every one of them. s: with every s-th of its points */
+export function patchIndex(s = 1) {
   const idx = [],
     start = n1 * n1;
-  for (let j = 0; j < SEG; j++)
-    for (let i = 0; i < SEG; i++) {
-      const q = j * n1 + i;
-      idx.push(q, q + 1, q + n1, q + 1, q + n1 + 1, q + n1);
+  for (let j = 0; j < SEG; j += s)
+    for (let i = 0; i < SEG; i += s) {
+      const q = j * n1 + i,
+        up = n1 * s;
+      idx.push(q, q + s, q + up, q + s, q + up + s, q + up);
     }
   for (let e = 0; e < 4; e++)
-    for (let t = 0; t < SEG; t++) {
+    for (let t = 0; t < SEG; t += s) {
       const s0 = edge(e, t),
-        s1 = edge(e, t + 1),
+        s1 = edge(e, t + s),
         k0 = start + e * n1 + t,
-        k1 = k0 + 1;
+        k1 = k0 + s;
       idx.push(s0, k0, s1, s1, k0, k1, s0, s1, k0, s1, k1, k0);
     }
   return new Uint16Array(idx);

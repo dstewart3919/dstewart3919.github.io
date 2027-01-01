@@ -4,6 +4,7 @@
    whole sky, thin gold wind on the sun's side, cold blue and red mist on the other.
    Fly through it and the rings run out from where you went. One picture (EDGE_FS), drawn small and smoothed by
    post.js. Places are counted in EDGE.R, with z outwards. */
+import * as Grain from '../picture/grain.js';
 import { V3, eye, state, clamp, sstep, MOBILE } from '../engine/world.js';
 import { EDGE } from '../worlds/worlds.js';
 import { W } from '../air/weather.js';
@@ -11,6 +12,7 @@ import { noiseTex } from '../destroy/billow.js';
 import * as THREE from 'three';
 
 export const U = {
+    ...Grain.U,
     tNoise: W.tNoise,
     tN: { value: null },
     uX: { value: new V3() },
@@ -54,9 +56,10 @@ vec4 sheet(vec2 p, float graz, float dist){
   k=k/(1.0+0.55*k);
   return vec4(col*col*1.9*k+col*0.10*k,clamp(k*0.35,0.0,0.6));
   }
+${Grain.GLSL}
 void main(){
   vec3 rd=normalize(uZ+(vUv.x*2.0-1.0)*uX+(vUv.y*2.0-1.0)*uY);
-  float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
+  float jit=grain();
   vec3 C=vec3(0.0);
   float T=1.0;
   float hh=hgt(uO.xy), t=-1.0;
@@ -74,7 +77,7 @@ void main(){
   float a0=in0>0.0 ? 0.0 : (t>0.0 ? t : 1e9), a1=in0>0.0 ? (t>0.0 ? t : 14.0) : 14.0;
   if(a0<14.0){
     float s=a0;
-    for(int i=0;i<${MOBILE ? 9 : 14};i++){
+    for(int i=0;i<${Grain.steps(MOBILE ? 9 : 14, 0.7)};i++){
       float dt=0.10+(s-a0)*0.34;
       float q=s+dt*jit;
       s+=dt;

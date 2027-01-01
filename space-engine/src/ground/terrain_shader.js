@@ -8,7 +8,10 @@ import { WEATHER_GLSL } from '../air/weather.js';
 import { LAVA_GLSL } from './lava.js';
 import { SEA_GLSL } from './sea.js';
 import { SEAFAR_GLSL } from './seafar.js';
-import { WATER_OLD } from '../engine/settings.js';
+import { GLSL as LAND_SHADE } from './landshade.js';
+import { SEG } from './height.js';
+import { GLSL as LAND_KEPT, TILE_GLSL } from './landcache.js';
+import { WATER_OLD, NIGHT_OLD, SHADE_OFF, LANDCACHE_OFF, CONTACT_OFF, CAVES_OFF, PHOTO } from '../engine/settings.js';
 import { LIGHT_GLSL } from '../engine/light.js';
 import { JAG_GLSL } from '../destroy/jag.js';
 import { WAVE_GLSL, WAVE_V } from '../destroy/waves.js';
@@ -24,6 +27,22 @@ export const NCR = 12; // the hottest craters, handed to the shader one by one
 export const NICE = 8; // patches of ice left by the cold beam
 export const NT = 12; // holes through the planet at once
 
+// from what was painted before, where there is some (landcache.js)
+// (where the kept part ends the two run into each other, so that there is no line)
+const KEPT = (beach, ao, live) =>
+  LANDCACHE_OFF
+    ? live
+    : `{ vec3 ka=a_, kn=n_;
+      float ko=1.0;
+      if(gRk<1.0) ${live}
+      if(gRk>0.0){
+        rvLand(N,${beach},ka,kn,ko);
+        a_=mix(a_,ka,gRk);
+        n_=normalize(mix(n_,kn,gRk));
+        ${ao}=mix(${ao},ko,gRk);
+      }
+    }`;
+
 /** gas: a giant, which has cloud and no ground. The only thing about a world that is written into the text */
 export function groundShaders(gas, seam = false) {
   const VERT =
@@ -35,16 +54,41 @@ varying vec2 vUv;
 varying vec3 vN, vP, vDir;
 varying float vH, vDist, vCut, vBurn;
 uniform vec3 uEyeUp;
+uniform vec4 uSk;
+uniform vec3 uSu, uSv; // how far this patch has sunk at its four corners since it was made, and its two sides (terrain.js: sink)
 uniform float uHeave, uTime, uFlat;
 uniform vec4 uBulge;
 uniform vec2 uBs;
-${gas ? '' : 'varying vec4 vSlow; uniform vec3 uSun; uniform float uCell; varying float vCs;' + WEATHER_GLSL}
+${gas ? '' : 'varying vec4 vSlow; uniform vec3 uSun; uniform float uCell; varying float vCs; attribute float aMo; uniform float uMo; varying vec2 vGr;' + WEATHER_GLSL}
 ${SEA_GLSL}
 ${WAVE_V}
 ${gas ? GAS_GLSL : WN_V}
 void main(){
   vUv=uv;
   vec3 position=position;
+  float aH=aH, aCut=aCut;
+  ${
+    gas
+      ? ''
+      : `if(uMo>0.0) position+=normalize(position+uEyeUp)*aMo*uMo; // on its way to fewer triangles (terrain.js: thin)
+  {
+    int q=gl_VertexID, n=${SEG + 1};
+    if(q<n*n) vGr=vec2(q%n,q/n);
+    else {
+      int e=(q-n*n)/n, t=(q-n*n)%n;
+      vGr=e==0 ? vec2(t,0) : e==1 ? vec2(t,n-1) : e==2 ? vec2(0,t) : vec2(n-1,t);
+    }
+  } // where on the patch: its skirts go with its edges`
+  }
+#ifndef CLEAN
+  if(uSk.x!=0.0 || uSk.y!=0.0 || uSk.z!=0.0 || uSk.w!=0.0){
+    vec2 st=clamp(vec2(dot(position,uSu),dot(position,uSv))+0.5,0.0,1.0);
+    float d=mix(mix(uSk.x,uSk.y,st.x),mix(uSk.z,uSk.w,st.x),st.y);
+    position+=normalize(position+uEyeUp)*d;
+    aH+=d;
+    aCut=max(0.0,aCut-d);
+  }
+#endif
   ${gas ? 'if(uGsN>0){ vec3 u=normalize(position+uEyeUp); float g=gasH(u); position+=u*g; }' : ''} if(uWvN>0) position+=normalize(position+uEyeUp)*waveLift(normalize(position+uEyeUp))*clamp(length((modelViewMatrix*vec4(position,1.0)).xyz)*uBs.y/2500.0,0.0,1.0);   // the swell of a shockwave, not under your nose
   if(uFlat>0.0){
     vec3 a_=position+uEyeUp;
@@ -64,11 +108,11 @@ void main(){
   }
   // a dying world heaves
   if(uSeaOn>0.5 && aH<0.003 && (aH>-0.5 || uLand>0.5) && aCut<0.02) position+=normalize(position+uEyeUp)*texture2D(tSea,uv).r*6.0;   // big waves lift the sea itself
-  ${gas ? '' : 'if(uSeaNear>0.0 && aH<0.0 && aCut<0.02) position+=normalize(position+uEyeUp)*aH*uSeaNear;'} // where surf.js draws the sea, this is its floor
+  ${gas ? '' : 'if(uSeaNear>0.0 && aH<0.0 && aCut<0.02){ float d_=length((modelViewMatrix*vec4(position,1.0)).xyz)*uBs.y; position+=normalize(position+uEyeUp)*max(aH,-20.0*(1.0-smoothstep(20.0,120.0,d_))-d_*0.0004)*uSeaNear; }'} // where surf.js draws the sea, this is its floor. Far off it goes down by less than a pixel: up to v121 it sank below the horizon, and stars showed through the sea's edge
   ${gas ? '' : 'if(uWnN>0) position+=normalize(position+uEyeUp)*wnLift(position+uWp.xyz);'} // what small craft have dug (fields.js)
   ${gas ? '' : 'vSlow=cloudSlow(normalize(position+uEyeUp+uSun*7.6)); vCs=uCell<CLOUDS_AT ? cloudShade(normalize(position+uEyeUp),uSun,vSlow) : -1.0;'} // 7.6 km: 0.0012 of the radius
   vN=normal; vP=position; vH=aH; vCut=aCut; vBurn=aBurn; vec4 mv=modelViewMatrix*vec4(position,1.0); vDist=length(mv.xyz)*uBs.y;
-  vDir=normalize(((modelMatrix*vec4(position,1.0)).xyz-cameraPosition)*mat3(modelMatrix)); gl_Position=projectionMatrix*mv; ` +
+  vDir=((modelMatrix*vec4(position,1.0)).xyz-cameraPosition)*mat3(modelMatrix)*uBs.y*uBs.y; gl_Position=projectionMatrix*mv; ` +
     LOG_V +
     `}`;
   const GROUND_GLSL =
@@ -80,7 +124,7 @@ void main(){
     // the comet's own stone: only its build has it, so no other world pays for it
     (seam ? 'uniform float uSeam;\n#define ROCK_SHADE false\n' : '#define uSeam 0.0\n') +
     `
-uniform sampler2D tDay, tNight, tWater, tScar, tCity, tFire, tSharp;
+uniform sampler2D tDay, tNight, tWater, tScar, ${PHOTO ? 'tCity, ' : ''}tFire, tSharp;
 uniform vec4 uShC; /* sharper Earth (sharp.js): the window's corner and width on the Mercator map, and how much of it to show */
 uniform vec4 uCity;
 uniform float uLand, uSeaNear, uSub;
@@ -326,13 +370,15 @@ float shadeOf(vec3 p, Wx w, vec4 slow){ return cloudQuick(p,slow.xyz,w,cloudPreB
 // where this is on the whole world, in its own km. localP+uOff is finer, but starts again with each patch of ground: textures repeat
 // across that unseen, noise does not (it left straight seams, up to v92). So: broad patterns from here, anything under 30 m from there
 #define WIDE (up*${R}.0)
-${gas ? '' : LOOK_GLSL}
+${gas ? '' : LOOK_GLSL + (LANDCACHE_OFF ? '' : LAND_KEPT)}
 // light from the sky, and what the sunny ground throws back up: shade is not deep blue
 ${WATER_OLD ? '' : SEAFAR_GLSL}
 vec3 skyLight(vec3 n, vec3 up, float sun){
   float u=dot(n,up);
   return vec3(0.180,0.215,0.268)*(0.62+0.38*u)+vec3(0.150,0.130,0.096)*max(sun,0.0)*(1.25-0.6*u);
 }
+// a colour as the eye has it in the dark: paler ground stands out less, and there is less colour in all of it
+vec3 nightOf(vec3 c){ float l=dot(c,vec3(0.30,0.55,0.15)); return mix(c,vec3(l),0.45)/(1.0+3.2*l); }
 vec3 shadeGround(vec2 uv, vec3 N, vec3 up, vec3 localP, float h, float dist, vec3 V, float cut, float burn){
 #ifdef GAS
   // bands sliding past each other: the map is carried along by winds that change with latitude, two copies half a cycle apart fading into each other, with curls where the winds shear
@@ -376,7 +422,9 @@ vec3 shadeGround(vec2 uv, vec3 N, vec3 up, vec3 localP, float h, float dist, vec
     }
   float water=0.0;
 #else
-  vec3 sat=texture(tDay,uv).rgb; sat=pow(sat,vec3(2.2)); float water=texture(tWater,uv).r;
+  vec3 sat=texture(tDay,uv).rgb; sat=pow(sat,vec3(2.2)); 
+  // the map of the water counts from 150 km on (byMap, below); nearer the land's own height says what is sea (v124)
+  float water=uLand>0.5 && !AIRLESS && dist<149.0 ? step(h,-0.0001) : texture(tWater,uv).r;
   if(uShC.w>0.0){
     if(abs(up.z)<0.99492){
       vec2 m=vec2(atan(up.y,up.x)/6.2831853+0.5,0.5-0.5*log((1.0+up.z)/(1.0-up.z))/6.2831853), q=m-uShC.xy;
@@ -402,7 +450,7 @@ vec3 shadeGround(vec2 uv, vec3 N, vec3 up, vec3 localP, float h, float dist, vec
   if(uLand>0.5 && !AIRLESS){
     if(cut<0.02) h=max(h,0.0);
     float byMap=smoothstep(150.0,600.0,dist);
-    water=(cut<0.02 || wet>0.5) ? mix(step(bed,0.0),step(0.5,water),step(0.5,byMap+0.6*(vno(up*900.0)-0.5)*step(0.01,byMap)*step(byMap,0.99))) : 0.0;
+    water=(cut<0.02 || wet>0.5) ? mix(step(bed,0.0),step(0.5,water),step(0.5,byMap>0.01 && byMap<0.99 ? byMap+0.6*(vno(up*900.0)-0.5) : byMap)) : 0.0;
     seaMask=water;
     if(uSeaNear>0.995 && bed<0.0 && (bed>-0.034 || uSub>0.5) && wet<0.5) water=0.0; // seen through the water that surf.js draws
   } else
@@ -418,12 +466,16 @@ vec3 shadeGround(vec2 uv, vec3 N, vec3 up, vec3 localP, float h, float dist, vec
   if(uLook>1.5 && uWide>0.6) sat=mix(vec3(dot(sat,vec3(0.3,0.6,0.1))),sat,0.45); // grey worlds: their maps have more colour than they do
   if(uLand>0.5) sat*=1.0+0.5*smoothstep(60.0,1500.0,dist)*(1.0-smoothstep(0.25,0.7,sat.g)); // seen through less air, and by an eye used to the dark
 #endif
-  if(!AIRLESS && dot(up,uCityAt)>0.9998){
+${
+  !PHOTO
+    ? ''
+    : `  if(!AIRLESS && dot(up,uCityAt)>0.9998){
   vec2 cu=vec2((atan(up.y,up.x)-uCity.x)/uCity.y,(0.5*log((1.0+up.z)/(1.0-up.z))-uCity.z)/uCity.w)*0.5+0.5;
   if(cu.x>0.0 && cu.x<1.0 && cu.y>0.0 && cu.y<1.0){ city=smoothstep(0.0,0.05,min(min(cu.x,1.0-cu.x),min(cu.y,1.0-cu.y)));
     sat=mix(sat,pow(texture(tCity,cu).rgb,vec3(2.2))*1.15,city); water*=1.0-city; }
   }
-#ifndef GAS
+`
+}#ifndef GAS
   if(uLand>0.5 && !AIRLESS && water<0.5 && cut<0.02 && dist<300.0 && bed<0.016){ // sand, from the sea floor to the feet of the dunes
     vec3 q=localP+uOff;
     float port=city*step(0.6508,up.z), a=vno(q*5.0), b=vno(q*31.0), st=1.0-clamp(dot(N,up),0.0,1.0);
@@ -488,10 +540,24 @@ vec3 shadeGround(vec2 uv, vec3 N, vec3 up, vec3 localP, float h, float dist, vec
     sat=mix(sat,mix(vec3(0.034,0.030,0.029),vec3(0.066,0.050,0.042),b)*(0.75+0.5*a)*(uLook>1.5 ? 1.7 : 1.0),f*0.93);
     alb=sat;
   }
+${
+  LANDCACHE_OFF || gas
+    ? ''
+    : `#ifdef PAINT
+  { // being painted (landcache.js): the land alone, water or not
+    vec3 a_=sat, n_=N;
+    float ao=1.0;
+    if(uLook<1.5) landLook(up,N,localP,localP+uOff,uGo+vec2(dot(localP,uGa),dot(localP,uGb)),h,sat,dist,0.0,a_,n_,ao);
+    else dryLook(up,N,localP,localP+uOff,uGo+vec2(dot(localP,uGa),dot(localP,uGb)),h,sat,dist,a_,n_,ao);
+    rvKeep(N,a_,n_,ao);
+    return vec3(0.0);
+  }
+#endif`
+}
   if(look && far_>0.0 && water<0.5 && newSea<0.5){
     vec3 a_=sat, n_=N;
     if(iceK>0.0) a_=mix(a_,iceC,iceK);
-    landLook(up,N,localP,localP+uOff,uGo+vec2(dot(localP,uGa),dot(localP,uGb)),h,a_,dist,beach,a_,n_,skyK);
+    ${KEPT('beach', 'skyK', 'landLook(up,N,localP,localP+uOff,uGo+vec2(dot(localP,uGa),dot(localP,uGb)),h,a_,dist,beach,a_,n_,skyK);')}
     alb=mix(sat,a_,far_*(1.0-city));
     n=normalize(mix(N,n_,far_*(1.0-city)*(1.0-smoothstep(14.0,55.0,dist))));
     skyK=mix(1.0,skyK,far_*(1.0-city));
@@ -500,7 +566,7 @@ vec3 shadeGround(vec2 uv, vec3 N, vec3 up, vec3 localP, float h, float dist, vec
   if(uLook>1.5 && AIRLESS && uSeam<=0.0 && far_>0.0 && water<0.5 && newSea<0.5){
     vec3 a_=sat, n_=N;
     float ao=1.0;
-    dryLook(up,N,localP,localP+uOff,uGo+vec2(dot(localP,uGa),dot(localP,uGb)),h,sat,dist,a_,n_,ao);
+    ${KEPT('0.0', 'ao', 'dryLook(up,N,localP,localP+uOff,uGo+vec2(dot(localP,uGa),dot(localP,uGb)),h,sat,dist,a_,n_,ao);')}
     alb=mix(sat,a_*mix(1.0,ao,0.6),far_*(1.0-0.9*iceK));
     n=normalize(mix(N,n_,far_*(1.0-smoothstep(14.0,55.0,dist))));
     if(iceK<0.01) near=0.0;
@@ -647,19 +713,45 @@ vec3 shadeGround(vec2 uv, vec3 N, vec3 up, vec3 localP, float h, float dist, vec
 #ifndef CLEAN
   cutK=max(cutK,tinyK*smoothstep(0.004,0.06,cut));
   if(cutK>0.0 || burn>0.01){
+    float nr=1.0-smoothstep(4.0,60.0,dist); // (near is 0 where landlook.js makes the ground, and with it holes had lost their rock from close by, v109 to v117)
     float depth=cut/${R}.0, band=0.5+0.5*sin(cut*2.6+vno(up*900.0)*4.0);
     vec3 rock=mix(vec3(0.20,0.15,0.11),vec3(0.075,0.062,0.058),band)*(0.75+0.5*vno(up*2600.0));
-    if(near>0.0){ vec3 wp=localP+uOff; vec3 w=pow(abs(N),vec3(4.0)); w/=w.x+w.y+w.z; float fineK=1.0-smoothstep(0.5,5.0,dist);
+    if(nr>0.0){ vec3 wp=localP+uOff; vec3 w=pow(abs(N),vec3(4.0)); w/=w.x+w.y+w.z;
       // rock-smasher materials with parallax (pom.js): floors pool into plates of magma crust, walls are basalt, with breccia near the rim
       float flat_=smoothstep(0.75,0.95,dot(N,up)), lay=flat_>0.5 ? 0.0 : (cut<1.2+vno(WIDE*0.8)*1.5 ? 6.0 : 5.0);
-      Rk rk=rkMat(wp,N,V,uSun,lay,mix(0.35,2.4,fineK),0.08);
-      rock=mix(rock,rk.alb*(0.35+0.65*rk.sh)*mix(1.0,0.75,flat_),near*cutK); n=normalize(mix(n,rk.n,near*cutK));
-      rkHot=rk.hot*near*cutK;
+      vec3 Ng=cross(dFdx(localP),dFdy(localP)); // the way the face itself points: where a wall folds over, the smoothed normal would draw its rock out in long streaks
+      Ng=normalize(N+2.0*Ng/max(length(Ng),1e-20)*(dot(Ng,V)<0.0 ? -1.0 : 1.0));
+      // three sizes, each fading into the next. (One size that followed the distance drew the rock out in rings round the eye, up to v117)
+      float sz=clamp(log2(max(dist,0.01)/0.8)*0.62,0.0,2.0), s0=floor(min(sz,1.999)), sf=smoothstep(0.36,0.64,sz-s0);
+      Rk rk;
+      if(sf<1.0) rk=rkMat(wp,Ng,V,uSun,lay,2.4*exp2(-1.4*s0),0.08);
+      if(sf>0.0){
+        Rk r2=rkMat(wp,Ng,V,uSun,lay,2.4*exp2(-1.4*(s0+1.0)),0.08);
+        if(sf>=1.0) rk=r2;
+        else {
+          rk.alb=mix(rk.alb,r2.alb,sf);
+          rk.n=normalize(mix(rk.n,r2.n,sf));
+          rk.sh=mix(rk.sh,r2.sh,sf);
+          rk.hot=mix(rk.hot,r2.hot,sf);
+          rk.h=mix(rk.h,r2.h,sf);
+        }
+      }
+      rk.n=normalize(rk.n+0.6*(N-Ng));
+      ${
+        CAVES_OFF
+          ? ''
+          : `if(uSeam<=0.0){ // the beds a wall cuts through, pale and dark, warm and cold; molten rock stays as it is
+        float bd=cut*(cut>6.0 ? 0.55 : 2.2)+vno(up*700.0)*3.0, b1=vno(vec3(bd,1.7,3.1)), b2=vno(vec3(bd*3.7,5.1,9.2));
+        rk.alb*=mix(vec3(1.0),mix(vec3(2.6,2.75,3.0),vec3(6.6,5.0,3.6),smoothstep(0.35,0.65,b1))*(0.62+0.76*b2),(1.0-rk.hot)*mix(1.0,0.45,flat_));
+      }`
+      }
+      rock=mix(rock,rk.alb*(0.35+0.65*rk.sh)*mix(1.0,0.75,flat_),nr*cutK); n=normalize(mix(n,rk.n,nr*cutK));
+      rkHot=rk.hot*nr*cutK;
       vec3 Hh=normalize(uSun+V);
-      rkSpec=vec3(1.0,0.95,0.9)*step(0.93,rk.spark)*pow(max(dot(normalize(rk.n+0.4*(vec3(fract(rk.spark*17.3),fract(rk.spark*71.9),fract(rk.spark*33.7))-0.5)),Hh),0.0),300.0)*14.0*rk.sh*near*cutK*(1.0-rk.hot);
+      rkSpec=vec3(1.0,0.95,0.9)*step(0.93,rk.spark)*pow(max(dot(normalize(rk.n+0.4*(vec3(fract(rk.spark*17.3),fract(rk.spark*71.9),fract(rk.spark*33.7))-0.5)),Hh),0.0),300.0)*14.0*rk.sh*nr*cutK*(1.0-rk.hot);
       }
     // from high up and from orbit: the same layers of rock-smasher material as on the broken pieces, at planet scale
-    float farK=(1.0-near)*cutK; if(farK>0.01){ float nz=vno(up*22.0); float lay=depth>0.30+0.08*nz ? 1.0 : depth>0.045+0.05*nz ? 0.0 : 5.0;
+    float farK=(1.0-nr)*cutK; if(farK>0.01){ float nz=vno(up*22.0); float lay=depth>0.30+0.08*nz ? 1.0 : depth>0.045+0.05*nz ? 0.0 : 5.0;
       Rk rk=rkMat(up*(1.0-depth),N,V,uSun,lay,mix(26.0,9.0,smoothstep(800.0,5000.0,dist)),0.07);
       float lumR=dot(rk.alb,vec3(0.33)), quiet=smoothstep(400.0,2500.0,dist)*(1.0-rk.hot);
       rk.alb*=mix(1.0,min(1.0,0.055/max(lumR,1e-3)),quiet);
@@ -760,9 +852,28 @@ vec3 shadeGround(vec2 uv, vec3 N, vec3 up, vec3 localP, float h, float dist, vec
   if(damp>0.0) col+=damp*(0.02+0.65*pow(1.0-clamp(dot(N,V),0.0,1.0),4.0))*vec3(0.42,0.56,0.74)*day; // wet sand shines
   }
 #endif
+${
+  gas || SHADE_OFF
+    ? ''
+    : `{ // light thrown back by the lit ground round about: in shadow, on slopes that face away, and most of all inside a hole and under its overhanging walls
+    float sunH=max(dot(up,uSun),0.0), un=1.0-clamp(max(ndl,0.0)*cs*1.3,0.0,1.0);
+    col+=alb*sunCol*un*sunH*mix(0.07,1.15,smoothstep(0.02,0.4,cut)*(1.0-smoothstep(120.0,500.0,dist)))*(0.75-0.25*dot(n,up))*(AIRLESS ? 0.5 : 1.0);
+  }`
+}
 #ifndef GAS
   if(AIRLESS){
   { float nightT=1.0-day; col+=alb*vec3(0.62,0.76,1.0)*0.010*uTe.w*nightT; }
+  ${
+    NIGHT_OLD
+      ? ''
+      : `{ // the same as further down, for worlds without air: by starlight
+    float nk=(1.0-day)*(1.0-smoothstep(250.0,900.0,dist));
+    if(nk>0.0){
+      vec3 ml=normalize(up*0.75+normalize(cross(up,vec3(0.31,0.20,0.93)))*0.66);
+      col+=(nightOf(alb)+0.03+0.05*smoothstep(0.0,0.6,cut))*vec3(0.70,0.80,1.0)*(max(dot(n,ml),0.0)*0.125+0.012)*nk;
+    }
+  }`
+  }
   if(newSea>0.5){ // a sea the player has made: how deep it is here is known, so shallows are real shallows
     vec3 sp=localP+uOff;
     float w1=1.0-smoothstep(1.0,14.0,dist), w3=smoothstep(30.0,300.0,dist), w2=smoothstep(0.5,6.0,dist)*(1.0-smoothstep(40.0,220.0,dist));
@@ -875,7 +986,20 @@ ${
     }
     }
   col+=mix(alb,vec3(0.02,0.03,0.05),water)*(vec3(0.62,0.76,1.0)*max(dot(n,MOONDIR),0.0)*0.040+vec3(0.004,0.005,0.008))*(1.0-day);   // moonlight and starlight
-  if(water>0.5) col+=vec3(0.62,0.76,1.0)*pow(max(dot(n,normalize(MOONDIR+V)),0.0),60.0)*0.05*(1.0-day)*step(0.0,dot(up,MOONDIR));
+${
+  NIGHT_OLD
+    ? ''
+    : `  {
+    // low down the eye has got used to the dark: the ground and what is dug in it can be made out. With no moon up, the
+    // light of the sky comes in at a slant, so that holes keep their shadows
+    float nk=(1.0-day)*(1.0-smoothstep(250.0,900.0,dist));
+    if(nk>0.0){
+      vec3 side=normalize(up*0.75+normalize(cross(up,vec3(0.31,0.20,0.93)))*0.66), ml=normalize(mix(side,MOONDIR,smoothstep(0.05,0.35,dot(up,MOONDIR))));
+      col+=mix(nightOf(alb)+0.045+0.06*smoothstep(0.0,0.6,cut),vec3(0.03,0.045,0.07),water)*(DUSTY ? vec3(1.30,1.10,1.05) : vec3(0.62,0.76,1.0))*(max(dot(n,ml),0.0)*0.155+0.018)*nk;
+    }
+  }
+`
+}  if(water>0.5) col+=vec3(0.62,0.76,1.0)*pow(max(dot(n,normalize(MOONDIR+V)),0.0),60.0)*0.05*(1.0-day)*step(0.0,dot(up,MOONDIR));
   // city lights on the night side
   float night=max(1.0-smoothstep(-0.15,0.05,dot(up,uSun)),1.0-smoothstep(0.04,0.30,sA));
 
@@ -886,6 +1010,11 @@ ${
 #ifndef GAS
     nl*=1.0-gAsh; // nobody lives on a volcano at work
 #endif
+    ${
+      NIGHT_OLD
+        ? ''
+        : 'nl*=smoothstep(300.0,900.0,dist)*(1.0-smoothstep(0.02,0.4,cut)); // the map of the lights is made for space: a pixel of it is a town'
+    }
     float cl=1.0-smoothstep(40.0,400.0,dist);
     if(cl>0.0 && nl>0.003){
       vec3 q=localP+uOff;
@@ -1080,7 +1209,7 @@ ${
     float lava=(1.0-water)*sc.r*(0.6+0.8*vno(up*220.0+uTime*0.2))*smoothstep(150.0,900.0,dist); // the orbit-scale glow; up close the craters light themselves
     emit(col,vec3(3.2,0.8,0.12)*lava*lava*(0.03+0.3*smoothstep(0.5,0.78,vno(up*70.0+uTime*0.03)))); // from orbit: veins of lava in a dark hole, not a white disc
   }
-  if(uLvN>0) lavaOver(col,up,N,V,dist,uTime,cs);
+  if(uLvN>0 ${CAVES_OFF ? '' : '&& (cut<0.02 || dot(N,up)>0.2)'}) lavaOver(col,up,N,V,dist,uTime,cs);
   if(uCrack>0.001 && uFrost.w>2.0){ // glass breaking: white lines that start where it was struck and race round
     vec2 c=uN1>0 ? crackPlan(jagPlan(up)) : vec2(9.0);
     float d=acos(clamp(dot(up,uShat.xyz),-1.0,1.0)), ran=smoothstep(0.0,0.10,uShat.w-d), ran2=smoothstep(0.25,0.7,uShat.w-d), r=0.6+0.8*vno(up*60.0), w1=(0.003+0.007*uCrack)*r, o1=smoothstep(w1,w1*0.2,c.x)*ran, o2=smoothstep(w1*0.6,w1*0.1,c.y)*ran2, star=0.0;
@@ -1136,8 +1265,12 @@ ${
     (gas ? '' : 'varying vec4 vSlow;\nvarying float vCs;\n#define SLOWAT(p) vSlow\n#define CLOUDS_HERE vCs\n') +
     GROUND_GLSL +
     CUT_GLSL +
+    (gas || SHADE_OFF ? '' : LAND_SHADE) +
     `
 varying vec2 vUv; varying vec3 vN, vP, vDir; varying float vH, vDist, vCut, vBurn; uniform vec3 uEyeUp; 
+` +
+    (gas || LANDCACHE_OFF ? '' : TILE_GLSL) +
+    `
 #ifdef CLEAN
 #define bored(p) false
 #define cutOff(p) false
@@ -1148,26 +1281,29 @@ varying vec2 vUv; varying vec3 vN, vP, vDir; varying float vH, vDist, vCut, vBur
 #define VCUT vCut
 #define VBURN vBurn
 #endif
-void main(){ vec3 Pp=vP+uEyeUp; if(bored(Pp) || cutOff(Pp/${R}.0)) discard; // open ground over a hole, or the other half (slice.js)
+void main(){
+  float gH=${gas || LANDCACHE_OFF ? 'vH' : 'groundH()'};
+  vec3 Pp=vP+uEyeUp;
+  if(bored(Pp) || cutOff(Pp/${R}.0)) discard; // open ground over a hole, or the other half (slice.js)
 ` +
     LOG_F +
     `
-#ifndef GAS
-  if(uSeaNear>0.995 && uSub<0.5 && vH<-0.003 && VCUT<0.02){
+#if !defined(GAS) && !defined(PAINT)
+  if(uSeaNear>0.995 && uSub<0.5 && gH<-0.003 && VCUT<0.02){
     gl_FragColor=vec4(0.004,0.02,0.05,1.0);
     return;
   }
   // under the sea that surf.js draws, where it cannot be seen through
 #endif
-  vec3 N=normalize(vN); vec3 up=normalize(vP+uEyeUp);
+  vec3 N=${gas || LANDCACHE_OFF ? 'normalize(vN)' : 'groundN()'}; vec3 up=normalize(vP+uEyeUp);
 #ifndef GAS
 #ifndef CLEAN
   if(uWnN>0) wnLook(vP+uWp.xyz,up,N);
 #endif
 #endif
-  gl_FragColor=vec4(shadeGround(vUv,N,up,vP,vH,vDist,-normalize(vDir),VCUT,VBURN),1.0);
+${gas ? '' : '#ifndef PAINT\n' + (SHADE_OFF ? '' : '  if(dot(N,uSun)>0.0 || gH<0.001) gShade*=landShade(vDir,N); // landshade.js\n') + (LANDCACHE_OFF ? '' : '  if(gH>-0.0005){ vec2 s=vec2(dot(vDir,uGa),dot(vDir,uGb)); rvLook(s,dot(N,up)); ' + (CONTACT_OFF ? '' : 'if(gShade>0.05) gShade*=rvShade(s,N); ') + '} // landcache.js\n') + '#endif\n'}  gl_FragColor=vec4(shadeGround(vUv,N,up,vP,gH,vDist,-normalize(vDir),VCUT,VBURN),1.0);
   gl_FragColor.a=1.0+gEm;
-  if(uCutG>0.0) gl_FragColor.rgb+=cutGlow(Pp/${R}.0);
+${gas || LANDCACHE_OFF ? '' : '#ifdef PAINT\n  gl_FragColor=gRa;\n  oRelief=gRb;\n  return;\n#endif\n'}  if(uCutG>0.0) gl_FragColor.rgb+=cutGlow(Pp/${R}.0);
   }`;
   // uEyeUp is reused per patch as "patch centre from planet centre" so `up` is exact (set in onBeforeRender)
   return { VERT, GROUND_GLSL, FRAG };

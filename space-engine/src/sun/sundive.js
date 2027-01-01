@@ -11,6 +11,7 @@
    star, Depths.now.as is this module and everything asks it instead.
    The scale of the picture grows with the room there is, as the ship's speed does, so the gas goes past at one pace
    all the way and nothing jumps. */
+import * as Grain from '../picture/grain.js';
 import * as THREE from 'three';
 import { V3, eye, state, clamp, sstep, MOBILE } from '../engine/world.js';
 import { W } from '../air/weather.js';
@@ -20,6 +21,7 @@ const STEPS = MOBILE ? 24 : 36,
   now = Depths.now;
 
 export const U = {
+  ...Grain.U,
   tNoise: W.tNoise,
   uX: { value: new V3() },
   uY: { value: new V3() },
@@ -43,9 +45,10 @@ varying vec2 vUv;
 float n3(vec3 p){ return clamp((texture(tNoise,p).r-0.5)*1.75+0.5,0.0,1.0); }
 float ridge(float n, float k){ return pow(1.0-abs(n*2.0-1.0),k); }
 float h1(vec3 p){ return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5); }
+${Grain.GLSL}
 void main(){
   vec3 rd=normalize(uZ+(vUv.x*2.0-1.0)*uX+(vUv.y*2.0-1.0)*uY), C=vec3(0.0);
-  float T=1.0, jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))), D=uRad-uDeep, x0=uDeep/uRad, t=0.10;
+  float T=1.0, jit=grain(), D=uRad-uDeep, x0=uDeep/uRad, t=0.10;
   for(int i=0;i<${STEPS};i++){
     float dt=0.085+t*${MOBILE ? '0.155' : '0.105'}, s=t+dt*(0.2+0.6*jit);
     t+=dt;

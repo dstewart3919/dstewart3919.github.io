@@ -101,8 +101,17 @@ export const LOG_PARS_F = '\n#include <logdepthbuf_pars_fragment>\n';
 export const FLAT_V = '\ngl_Position.z=(log2(max(1e-6,1.0+gl_Position.w))*flatFC-1.0)*gl_Position.w;\n',
   FLAT = { flatFC: { value: 1 } }; // flatFC: 2 / log2(far + 1), set once (main.js)
 
-export const flat = m => {
+/** a copy of a material that goes on using the same uniforms: they are not copied first, only to be thrown away */
+export const twin = m => {
+  const u = m.uniforms;
+  m.uniforms = {};
   const q = m.clone();
+  q.uniforms = m.uniforms = u;
+  return q;
+};
+
+export const flat = m => {
+  const q = twin(m);
   q.uniforms = Object.assign(m.uniforms, { flatFC: FLAT.flatFC });
   if (!m.vertexShader.includes(LOG_V) || !m.fragmentShader.includes(LOG_F)) throw new Error('flat');
   q.vertexShader = 'uniform float flatFC;\n' + m.vertexShader.replace(LOG_V, FLAT_V);
@@ -123,12 +132,12 @@ export function loadImage(url) {
 
 /** a picture for the graphics chip, unpacked away from the page: handing over a large one then takes a few ms, not a
     third of a second */
-export async function loadTex(url) {
+export async function loadTex(url, flip = true) {
   try {
     const r = await fetch(url);
     if (!r.ok) throw new Error('could not load ' + url);
     const im = await createImageBitmap(await r.blob(), {
-      imageOrientation: 'flipY',
+      imageOrientation: flip ? 'flipY' : 'none',
       premultiplyAlpha: 'none',
       colorSpaceConversion: 'none',
     });
@@ -137,7 +146,9 @@ export async function loadTex(url) {
     t.needsUpdate = true;
     return t;
   } catch (e) {
-    return new THREE.TextureLoader().loadAsync(url);
+    const t = await new THREE.TextureLoader().loadAsync(url);
+    t.flipY = flip;
+    return t;
   } // an older browser
 }
 

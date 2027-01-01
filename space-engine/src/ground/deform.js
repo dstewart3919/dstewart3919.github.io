@@ -6,6 +6,26 @@
 // Craters are stored analytically (centre, radius, depth), not as a picture, so they are as sharp at
 // 10 m as they are from space. A bore is a crater with steep walls that can be deepened in place.
 import { R, clamp } from '../engine/num.js';
+import { CAVES_OFF } from '../engine/settings.js';
+
+/* True 3D ground (v118), after Unreal Engine's Mesh Terrain: the walls of large holes hang over. The ground stays one
+   mesh, with a height for every direction; but each step in a hole's wall is also moved sideways, outwards, from
+   nothing at its lip to the most at its foot. So the lip stands out over a hollow that goes back into the rock, and
+   there are caves to fly into. lx, ly, lz (km) say how far a point of the ground has been moved. Who asks for the
+   ground under or over a point in space, and not in a direction, asks terrain.js: sheets().
+   fr: how far down its step the point is, 0..1; w: how much of that is wall; deep: how far into the hole */
+const undercut = (fr, w, deep) => {
+  let s;
+  if (fr <= 1 - w) {
+    const t = fr / (1 - w);
+    s = 1 - t * t * (3 - 2 * t);
+  } else {
+    const t = clamp(((fr - 1 + w) / w - 0.22) / 0.5, 0, 1);
+    s = t * t * (3 - 2 * t);
+  }
+  const d = clamp((deep - 0.02) / 0.2, 0, 1);
+  return s * d * d * (3 - 2 * d);
+};
 
 function hsh(x, y, z) {
   let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1274126177)) | 0;
@@ -48,6 +68,7 @@ export function meltAt(m, x, y, z, lo = Math.atan2(y, x), la = Math.asin(clamp(z
   return s <= 0.01 ? 0 : s * (0.35 + 1.1 * vn(x * 34, y * 34, z * 34)) * (0.8 + 0.4 * vn(x * 140, y * 140, z * 140));
 }
 
+const LEAN = 0.065; // the most a wall is moved, in radii of its hole. A step is twice as wide as that
 let serial = 0; // every crater gets a number, so the worker can tell which it already has
 const _q = { cut: 0, rim: 0, burn: 0, r: 0 };
 const CELL = 5,
@@ -101,6 +122,7 @@ export const makeDeform = () => ({
       gouge,
       t0: now,
       through: false,
+      lean: bore || CAVES_OFF ? 0 : LEAN,
     }; // gouge: a bite of its own, never deepened in place, so it can never become a shaft
     c.stack = floor > depth * 0.3; // it landed in ground already dug out: this one is dug down from that floor, not from the old surface
     this.dig(c, depth, now);
@@ -346,6 +368,7 @@ export const makeDeform = () => ({
     out.melt = 0;
     out.soft = 0;
     out.hard = 0;
+    out.lx = out.ly = out.lz = 0;
     let soft = 0,
       stack = 0,
       sea = 1e9;
@@ -379,7 +402,8 @@ export const makeDeform = () => ({
         if (b > out.burn) out.burn = b;
         continue;
       }
-      let chunk = 0;
+      let chunk = 0,
+        over = 0;
       // tiny: made by the blasters (blast.js). A hole like the big ones in every way, only small
       if (!c.bore && (c.r > 12 || c.tiny)) {
         // a real hole is not a bowl: the edge is ragged where slabs came away, and the walls drop in broken steps
@@ -405,6 +429,14 @@ export const makeDeform = () => ({
             w = c.r < 250 ? 0.14 : c.r > 1100 ? 0.6 : 0.14 + (0.46 * (c.r - 250)) / 850,
             e = fr <= 1 - w ? 0 : (fr - 1 + w) / w,
             st = Math.min(1, (fl + e * e * (3 - 2 * e)) / 5 + 0.04);
+          if (c.lean && fl < 5) {
+            const s = c.seed,
+              px = qx / c.a,
+              py = qy / c.a,
+              pz = qz / c.a,
+              n = clamp((vn(px * 2.6 + s * 3.1, py * 2.6 + s * 0.7, pz * 2.6 + s) - 0.34) / 0.3, 0, 1); // hollows here, sheer walls there
+            over = c.lean * undercut(fr, w, p) * n * n * (3 - 2 * n);
+          }
           p = p + (st - p) * 0.6;
         } /* the bigger the hole, the wider each step's face: from orbit the ground's mesh is too coarse for sheer cliffs, and they came out as saw teeth */ // blocks missing, not a smooth slope
         const d = c.depth * p;
@@ -414,6 +446,10 @@ export const makeDeform = () => ({
         } else if (d > out.cut) {
           out.cut = d;
           out.r = c.r;
+          const q = over > 0 ? (over * c.r) / Math.sqrt(q2) : 0;
+          out.lx = qx * q;
+          out.ly = qy * q;
+          out.lz = qz * q;
         }
       }
       if (c.rim) {

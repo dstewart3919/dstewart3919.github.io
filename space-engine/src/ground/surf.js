@@ -8,6 +8,7 @@
                  is, round the bar, over the sand and into the holes the blasters have dug
    Where something is happening to the world that the painted sea knows about and this does not (freezing, boiling,
    breaking up), the painted one takes over again. localStorage space-engine-water = old: always the painted one. */
+import { Budget } from '../engine/budget.js';
 import * as THREE from 'three';
 import { R, V3, MOBILE, clamp, LOG_PARS_V, LOG_V, LOG_PARS_F, LOG_F } from '../engine/world.js';
 import { NOISE_GLSL, tNz } from '../engine/noise.js';
@@ -16,7 +17,7 @@ import { WEATHER_GLSL } from '../air/weather.js';
 import { SEA_GLSL } from './sea.js';
 import { SEAFAR_GLSL } from './seafar.js';
 import { LAMP_GLSL } from '../air/skyfall.js';
-import { WATER_OLD } from '../engine/settings.js';
+import { WATER_OLD, NIGHT_OLD } from '../engine/settings.js';
 import { N, FRAMES, LAYERS } from './swell.js';
 import { SEG } from './height.js';
 import { Lens, LENS_GLSL, U as LU } from '../picture/lens.js';
@@ -349,6 +350,7 @@ void main(){
   {
     vec3 mh=normalize(uMoon+V);
     float nt=1.0-day;
+    ${NIGHT_OLD ? '' : 'col+=nt*vec3(0.62,0.76,1.0)*(0.0022+0.010*pow(1.0-max(dot(n,V),0.0),3.0));'} // the sky in it: enough to make out the waves (terrain_shader.js)
     col+=nt*(vec3(0.0012,0.0018,0.0030)+vec3(0.62,0.76,1.0)*step(0.0,dot(up,uMoon))*(pow(max(dot(n,mh),0.0),90.0)*0.07+foam*0.030));
   }
   // ---- foam, in lace that thins as it dies
@@ -658,6 +660,8 @@ export function makeSurf(B) {
   const spot = (c, out) => out.set(c.dot(Ta.value), c.dot(Tb.value));
 
   let lace = null,
+    sending = null, // the one on its way, and how many of its layers are over
+    sent = 0,
     made = null; // the film's two pictures, while they are being put on the graphics chip
   /** one of them a frame, then the lace: all in one frame was a stutter the first time the sea came near */
   function pictures(r) {
@@ -681,6 +685,18 @@ export function makeSurf(B) {
       quad.material = lace.by;
       r.compile(scene, cam); // it is built while the film goes over
     }
+    if (sending) {
+      if (!Budget.take('sea')) return;
+      // twelve of its pictures a frame: all of them are 6 MB (v115)
+      for (let i = 0; i < 12 && sent < FRAMES * 3; i++) sending.addLayerUpdate(sent++);
+      sending.needsUpdate = true;
+      r.initTexture(sending);
+      if (sent < FRAMES * 3) return;
+      sending.image.data = null; // the graphics chip has it now
+      made.push(sending);
+      sending = null;
+      return;
+    }
     if (made.length < 2) {
       const k = made.length ? 'b' : 'a',
         d = new Uint8Array(N * N * 4 * FRAMES * 3);
@@ -692,12 +708,8 @@ export function makeSurf(B) {
       t.magFilter = THREE.LinearFilter;
       t.anisotropy = MOBILE ? 1 : 4;
       t.generateMipmaps = true;
-      t.needsUpdate = true;
-      r.initTexture(t);
-      t.onUpdate = () => {
-        t.image.data = null; // the graphics chip has it now
-      };
-      made.push(t);
+      sending = t;
+      sent = 0;
       return;
     }
     // the lace, a strip a frame: it is a lot of arithmetic

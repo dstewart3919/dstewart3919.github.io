@@ -195,10 +195,10 @@ export function makeDestroy(B) {
   if (!B.gas) Deform.extra = (x, y, z, lo, la) => Fire.meltAt(x, y, z, lo, la);
   if (B.gas) soften(B);
   else
-    Fire.onMelt = (dir, ang) => {
+    Fire.onMelt = (dir, ang, mark) => {
       Deform.melted = true;
       Deform.maxCut = Math.max(Deform.maxCut, 120);
-      Earth.invalidate(_a.set(dir.x, dir.y, dir.z), ang);
+      Earth.sink(_a.set(dir.x, dir.y, dir.z), ang, mark);
     };
   function hurt(amount, dir = hitDir) {
     if (state.phase !== 'alive') return;
@@ -1845,6 +1845,13 @@ void main(){
       once, out of sight, soon after the start: the graphics card builds a shader the first time it is used, and that
       would freeze the picture at the worst moment */
   let kit = null;
+  function fires() {
+    const f = makeEntry('ball'),
+      l = [];
+    f.set(1);
+    f.mesh.traverse(o => o.isMesh && l.push(o));
+    return l;
+  }
   function warmKit() {
     kit = new THREE.Group();
     const tiny = new THREE.BufferGeometry();
@@ -1904,6 +1911,16 @@ void main(){
     slicer,
     fullMat: chunkMat,
     warmKit,
+    /** what the hits of the ship's own guns are made of (warm.js) */
+    small: () => [
+      ...fires(),
+      Smoke.mesh,
+      Embers.mesh,
+      Billow.mesh,
+      Puff.mesh,
+      ...Energy.meshes,
+      ...(Earth.Fields ? Dirt.make(Earth.U.tGround, Earth.U.tWn).children : []),
+    ],
     warmDone,
     get busy() {
       return items.length > 0 || shields.length > 0 || !!Weapons.beam;
