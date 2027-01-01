@@ -2,7 +2,7 @@
 // Pictures, models and the 3D library never change under the same name: taken from the device first.
 // The page and its code: from the network when there is one (so an update shows at once), from the device when there is not.
 // Change V with every release: the old store is then thrown away.
-const V = 'space-engine-v114';
+const V = 'space-engine-v124';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e =>
   e.waitUntil(
