@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Camera lens lab</title>
+<meta name="claude:search" content="A real-time 3D camera lens simulator with 104 lens and camera effects, each one matched to its Unreal Engine setting. Turn focus, aperture and focal length rings on a street at night, at golden hour or on a test chart, and try depth of field, bokeh shapes, lens flares, bloom, distortion, rain on the glass, rolling shutter, night vision, thermal, VHS tape and film looks, alone or stacked into whole lenses, with a compare slider, histogram and waveform. Also called a post-processing or cinematic camera demo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Idea: the panel is a satin-chrome lens barrel. Black anodised rings with engraved scales, one red index mark.
+   The picture is the viewfinder and is never covered by controls. */
+:root{color-scheme:light dark;--bg:light-dark(#d5d7d9,#1d1e20);--hi:light-dark(#eceeef,#2a2b2e);--ink:light-dark(#121315,#f1f1ef);--dim:light-dark(#4a4d52,#b0b2b5);--line:light-dark(#aeb1b5,#45474b);--red:light-dark(#c4120a,#ff5a4d);--redbg:#c4120a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.4 "Sofia Sans Semi Condensed","Arial Narrow",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer;touch-action:manipulation}
+[hidden]{display:none!important}:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto}
+#view{position:relative;background:#0b0b0c;overflow:hidden}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:#eee;font-size:18px;pointer-events:none}
+#top{position:absolute;left:10px;right:10px;top:10px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+#top>*{pointer-events:auto;display:flex;gap:4px}
+#top button{height:44px;padding:0 11px;border:0;border-radius:8px;background:rgba(18,18,20,.62);color:#fff;font-weight:600;font-size:15px;white-space:nowrap}
+#top button[aria-pressed=true]{background:#f1f1ef;color:#121315}
+#wipe{position:absolute;top:0;bottom:0;width:44px;margin-left:-22px;cursor:ew-resize;touch-action:none;outline-offset:-4px}
+#wipe::before{content:"";position:absolute;left:21px;top:0;bottom:0;width:2px;background:#fff}
+#wipe::after{content:"";position:absolute;left:4px;top:50%;width:36px;height:36px;margin-top:-18px;border-radius:50%;background:#fff;box-shadow:0 1px 8px rgba(0,0,0,.5)}
+#wipe span{position:absolute;bottom:12px;color:#fff;background:rgba(18,18,20,.62);border-radius:6px;padding:3px 8px;font-size:14px;font-weight:600}
+#wipe span:first-child{right:30px}#wipe span:last-child{left:30px}
+#ret{position:absolute;width:54px;height:54px;margin:-27px;border:2px solid #fff;border-radius:6px;opacity:0;pointer-events:none}
+#ret.go{animation:ret .9s}@keyframes ret{0%{opacity:1;transform:scale(1.5)}30%{opacity:1;transform:none}100%{opacity:0}}
+#osd{position:absolute;left:14px;top:64px;white-space:pre;color:#fff;font-weight:700;font-size:16px;line-height:1.25;text-shadow:0 1px 3px #000;pointer-events:none;font-variant-numeric:tabular-nums}
+#graph{position:absolute;left:10px;bottom:10px;border-radius:6px;pointer-events:none}
+#say{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 28px);background:rgba(18,18,20,.78);color:#fff;border-radius:8px;padding:8px 14px;text-align:center;opacity:0;transition:opacity .3s;pointer-events:none}
+#say.on{opacity:1}
+#err{position:absolute;inset:auto 16px 16px;max-height:60%;overflow:auto;background:#fff;color:#121315;border-radius:8px;padding:14px 16px;white-space:pre-wrap;font-size:15px}
+</style>
+<div id="app">
+  <section id="view" aria-label="Viewfinder">
+    <canvas id="gl" tabindex="0" aria-label="3D scene through the lens. Drag to look, pinch to zoom, tap to focus."></canvas>
+    <div id="load">Building the street</div>
+    <div id="ret"></div>
+    <div id="wipe" role="slider" tabindex="0" aria-label="Compare without and with effects" aria-valuemin="0" aria-valuemax="100" hidden><span>Bare</span><span>Lens</span></div>
+    <div id="top"><div id="scenes" role="group" aria-label="Scene"><button type="button" data-s="0">Night</button><button type="button" data-s="1">Sunset</button><button type="button" data-s="2">Chart</button></div><div><button type="button" id="cmp" aria-pressed="false">Compare</button><button type="button" id="full" aria-pressed="false">Full view</button></div></div>
+    <div id="osd" hidden aria-hidden="true"></div>
+    <canvas id="graph" hidden aria-label="Live brightness graph of the picture"></canvas>
+    <div id="say" role="status"></div>
+    <div id="err" hidden></div>
+  </section>
+<style>
+#panel{background:linear-gradient(90deg,var(--bg),var(--hi) 32%,var(--bg) 78%);display:flex;flex-direction:column;border-top:1px solid var(--line);height:min(47vh,410px);height:min(47dvh,410px)}
+.solo #panel{display:none}.solo{grid-template-rows:minmax(0,1fr)!important;grid-template-columns:minmax(0,1fr)!important}
+#rings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;background:#55585c;flex:none}
+.ring{position:relative;background:#0a0a0b;touch-action:none;cursor:ew-resize;color:#fff;padding-bottom:3px;outline-offset:-3px}
+.ring canvas{display:block;width:100%;height:38px}
+.ring p{margin:0;display:flex;justify-content:center;gap:6px;font-size:14px;line-height:18px;white-space:nowrap;color:#b9bbbe}.ring output{color:#fff;font-weight:700}
+#tabs{display:flex;flex:none;border-bottom:1px solid var(--line)}
+#tabs button{flex:1;height:44px;border:0;background:none;font-weight:600;font-size:16px;color:var(--dim);border-bottom:3px solid transparent}
+#tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--red)}
+#body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:8px 14px max(14px,env(safe-area-inset-bottom))}
+#panel[data-tab=card] :is(#pAll,#pKits),#panel[data-tab=all] :is(#pCard,#pKits),#panel[data-tab=kits] :is(#pCard,#pAll){display:none}
+#hd{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:center}
+.arr{width:44px;height:44px;border:1px solid var(--line);border-radius:50%;background:var(--hi);display:grid;place-items:center;padding:0}.arr svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+#hd div{text-align:center}#nm{margin:0;font-size:24px;line-height:1.08;font-weight:700;text-wrap:balance}#grp{margin:0;font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
+#ds{margin:8px 0 0;max-width:62ch;text-wrap:pretty}
+#sl label{display:grid;grid-template-columns:7.4em minmax(0,1fr) minmax(4.4em,auto);align-items:center;gap:10px}
+#act{width:100%;margin:4px 0 6px}
+#sl output{text-align:right;overflow:hidden;text-overflow:ellipsis;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:none;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--ink)}input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--ink)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-10px;border-radius:50%;border:3px solid var(--ink);background:var(--hi)}input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;border:3px solid var(--ink);background:var(--hi)}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;border:0;background:none;padding:0;text-align:left;font-weight:600}
+.sw i{flex:none;width:48px;height:28px;border-radius:14px;background:var(--dim);position:relative;transition:background .15s}.sw i::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .15s}
+.sw[aria-checked=true] i{background:var(--redbg)}.sw[aria-checked=true] i::after{transform:translateX(20px)}
+#ue{margin:7px 0 0;font-size:15px;line-height:1.3}#ue b{display:flex;align-items:center;gap:7px}#uep{color:var(--dim);overflow-wrap:anywhere}
+.s0,.s1,.s2{--m:var(--ink)}#ue b::before,.wrap i{content:"";width:11px;height:11px;border-radius:50%;border:2px solid currentColor;flex:none}.s0 b::before,.s0 i{background:currentColor}#ue.s1 b::before,.s1 i{background:linear-gradient(90deg,currentColor 50%,transparent 50%)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.btn{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--hi);font-weight:600}.btn.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;font-weight:600}select{height:44px;border-radius:8px;border:1px solid var(--line);background:var(--hi);padding:0 10px;font-size:16px}
+#find{width:100%;height:44px;border-radius:8px;border:1px solid var(--line);background:var(--hi);padding:0 12px}
+#all h3{margin:14px 0 6px;font-size:16px}.wrap{display:flex;flex-wrap:wrap;gap:6px}
+.wrap button{display:flex;align-items:center;gap:7px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--hi);font-weight:600}.wrap button.on{border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red)}.wrap button.sel{background:var(--redbg);border-color:var(--redbg);color:#fff}
+#keyline{display:flex;flex-wrap:wrap;gap:2px 14px;margin:8px 0 0;font-size:14px;color:var(--dim)}#keyline span{display:flex;align-items:center;gap:6px}#keyline i{width:11px;height:11px;border-radius:50%;border:2px solid currentColor}
+.kit{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 0;min-height:44px}.kit b{display:block;font-size:19px;line-height:1.15}.kit span{color:var(--dim)}.kit.sel b{color:var(--red)}
+#dlg{border:0;border-radius:12px;padding:16px;background:var(--bg);color:var(--ink);width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}#dlg::backdrop{background:rgba(0,0,0,.55)}#dlg h2{margin:0 0 4px;font-size:22px}#dlg p{margin:0 0 10px;color:var(--dim)}#code{width:100%;height:min(46vh,380px);background:#101113;color:#f1f1ef;border:0;border-radius:8px;padding:12px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre;resize:none}
+@media (min-width:900px),(orientation:landscape) and (max-height:520px){#app{grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) 380px}#panel{height:100%;border-top:0;border-left:1px solid var(--line)}}
+@media (orientation:landscape) and (max-height:520px){#app{grid-template-columns:minmax(0,1fr) 330px}}
+@media (min-width:900px){#ds{min-height:4.2em}.ring canvas{height:46px}}
+@media (max-width:420px){#top button{padding:0 9px;font-size:14px}}
+</style>
+  <section id="panel" data-tab="card" aria-label="Lens controls">
+    <div id="rings">
+      <div class="ring" id="r-focus" role="slider" tabindex="0" aria-label="Focus distance" aria-valuemin="0.3" aria-valuemax="100"><canvas></canvas><p>Focus <output></output></p></div>
+      <div class="ring" id="r-ap" role="slider" tabindex="0" aria-label="Aperture" aria-valuemin="1" aria-valuemax="22"><canvas></canvas><p>Aperture <output></output></p></div>
+      <div class="ring" id="r-zoom" role="slider" tabindex="0" aria-label="Focal length" aria-valuemin="12" aria-valuemax="200"><canvas></canvas><p>Focal <output></output></p></div>
+    </div>
+    <div id="tabs" role="tablist"><button type="button" role="tab" data-t="card">Effect</button><button type="button" role="tab" data-t="all" id="tabAll">All 104</button><button type="button" role="tab" data-t="kits">Whole lenses</button></div>
+    <div id="body">
+      <div id="pCard">
+        <div id="hd"><button class="arr" id="prev" type="button" aria-label="Previous effect"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div aria-live="polite"><h1 id="nm">Camera lens lab</h1><p id="grp"></p></div><button class="arr" id="next" type="button" aria-label="Next effect"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
+        <p id="ds"></p>
+        <div id="ue"><b id="uet"></b><span id="uep"></span></div>
+        <button class="sw" id="sw" type="button" role="switch" aria-checked="true"><span>Effect on</span><i></i></button>
+        <div id="sl"></div>
+        <button class="btn main" id="act" type="button" hidden>Open the shutter</button>
+        <button class="sw" id="keep" type="button" role="switch" aria-checked="false"><span>Stack effects as I browse (<span id="cnt"></span>)</span><i></i></button>
+        <button class="sw" id="follow" type="button" role="switch" aria-checked="true"><span>Move to the best view for each effect</span><i></i></button>
+        <label class="row" for="q">Picture quality<select id="q"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+        <div class="btns"><button class="btn main" id="ueb" type="button">Copy for Unreal</button><button class="btn" id="clean" type="button">Clean lens</button><button class="btn" id="home" type="button">Reset view</button><button class="btn" id="play" type="button" aria-pressed="false">Pause</button></div>
+      </div>
+      <div id="pAll"><input id="find" type="search" placeholder="Find an effect or Unreal setting" aria-label="Find an effect"><p id="keyline"><span class="s0"><i style="background:currentColor"></i>Built into Unreal</span><span><i style="background:linear-gradient(90deg,currentColor 50%,transparent 50%)"></i>Plugin, variable or keyed</span><span><i></i>Needs a material</span></p><div id="all"></div></div>
+      <div id="pKits"><div id="kits"></div></div>
+    </div>
+  </section>
+</div>
+<dialog id="dlg" aria-labelledby="dh"><h2 id="dh">Copy for Unreal</h2><p>A Python script that puts this look on the selected Cine Camera. Effects Unreal has no setting for are listed at the end.</p><textarea id="code" readonly spellcheck="false" aria-label="Unreal Python script"></textarea><div class="btns"><button class="btn main" id="copy" type="button">Copy</button><button class="btn" id="close" type="button">Close</button></div></dialog>
+<script src="scene.js"></script>
+<script src="shaders.js"></script>
+<script src="trace.js"></script>
+<script src="effects.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
