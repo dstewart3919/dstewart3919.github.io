@@ -1,0 +1,26 @@
+// The fast ragdoll: 19 points and 38 distances, no rigid bodies. Rotations are rebuilt from the points afterwards.
+const FP=(()=>{const P={},a=(n,b,p,r)=>P[n]={b:BI[b],p,r};a('pel','spine',V(0,1.08,-.01),.1);a('nek','neck',V(0,1.5,-.015),.06);a('hed','head',V(0,1.74,-.01),.09);for(const[s,m]of[['L',1],['R',-1]]){const q=(n)=>BONES[BI[n+s]].p.clone();
+    a('hip'+s,'thigh'+s,q('thigh'),.085);a('kne'+s,'shin'+s,q('shin'),.055);a('ank'+s,'foot'+s,q('foot'),.045);a('toe'+s,'toe'+s,q('toe').add(V(0,.005,.03)),.032);a('sho'+s,'uarm'+s,q('uarm'),.07);a('elb'+s,'farm'+s,q('farm'),.042);a('wri'+s,'hand'+s,q('hand'),.034);a('fin'+s,'hand'+s,q('hand').add(V(AD.x*m*.13,AD.y*.13,0)),.03)}
+  const N=Object.keys(P),ix=Object.fromEntries(N.map((n,i)=>[n,i]));const C=[],c=(x,y,k=1,min=0)=>C.push([ix[x],ix[y],P[x].p.distanceTo(P[y].p),k,min]);
+  c('hipL','hipR');c('hipL','pel');c('hipR','pel');c('shoL','shoR');c('shoL','nek');c('shoR','nek');c('pel','nek',.9);c('hipL','shoL',.35);c('hipR','shoR',.35);c('hipL','shoR',.35);c('hipR','shoL',.35);c('pel','shoL',.6);c('pel','shoR',.6);c('nek','hed');
+  for(const s of['L','R']){c('hip'+s,'kne'+s);c('kne'+s,'ank'+s);c('ank'+s,'toe'+s);c('sho'+s,'elb'+s);c('elb'+s,'wri'+s);c('wri'+s,'fin'+s)}
+  const m=(x,y,d)=>C.push([ix[x],ix[y],d,1,1]);m('hed','shoL',.2);m('hed','shoR',.2);m('hed','pel',.52);for(const s of['L','R']){m('hip'+s,'ank'+s,.3);m('sho'+s,'wri'+s,.2);m('kne'+s,'toe'+s,.36);m('kne'+s,'nek',.42);m('elb'+s,'wri'+(s==='L'?'R':'L'),.1)}m('kneL','kneR',.12);m('ankL','ankR',.1);
+  return{P:N.map(n=>P[n]),ix,C}})();
+class FastDoll{
+  constructor(){this.x=FP.P.map(()=>V());this.o=FP.P.map(()=>V());this.live=false;this.nr={}}
+  start(d,dt){const R=d.rag;FP.P.forEach((q,i)=>{d.pose.at(q.b,q.p,this.x[i]);const b=R.b[BONE2BODY[q.b]];t1.copy(b.w).cross(t2.copy(this.x[i]).sub(b.x)).add(b.v);this.o[i].copy(this.x[i]).addScaledVector(t1,-1/120)});this.live=true;this.h=1/120}
+  hit(at,J){let best=0,bd=9;this.x.forEach((x,i)=>{const e=x.distanceToSquared(at);if(e<bd){bd=e;best=i}});this.o[best].addScaledVector(J,-this.h/8);for(let i=0;i<this.x.length;i++)this.o[i].addScaledVector(J,-this.h/160)}
+  step(dt,grab){const n=2,h=dt/n,X=this.x,O=this.o,bx=World.near(X[0],1.6),r=h/this.h;this.h=h;for(let s=0;s<n;s++){for(let i=0;i<X.length;i++){t1.copy(X[i]).sub(O[i]).multiplyScalar(r*.9985).clampLength(0,.2);if(s)t1.multiplyScalar(1/r);O[i].copy(X[i]);X[i].add(t1);X[i].y-=9.81*h*h}
+      if(grab)X[grab.pi].lerp(grab.p,.5);const I=FP.ix;t1.copy(X[I.hipL]).sub(X[I.hipR]);t2.copy(X[I.pel]).sub(X[I.hipL]).sub(X[I.hipR]).add(X[I.pel]);const fw=t3.copy(t1).cross(t2).normalize();
+      for(let k=0;k<4;k++){for(const[a,b,L,st,mn]of FP.C){t4.copy(X[b]).sub(X[a]);const l=t4.length()||1e-6;if(mn&&l>L)continue;t4.multiplyScalar((l-L)/l*.5*st);X[a].add(t4);X[b].sub(t4)}
+        for(const s of['L','R']){const H=X[I['hip'+s]],Kn=X[I['kne'+s]],An=X[I['ank'+s]];t4.copy(Kn).sub(H).add(Kn).sub(An);const d=t4.dot(fw);if(d<0){Kn.addScaledVector(fw,-d*.25);H.addScaledVector(fw,d*.12);An.addScaledVector(fw,d*.12)}}
+        for(let i=0;i<X.length;i++)World.sphere(X[i],FP.P[i].r,bx,(d,nn)=>{X[i].addScaledVector(nn,d);t5.copy(X[i]).sub(O[i]);t5.addScaledVector(nn,-t5.dot(nn));O[i].addScaledVector(t5,.12)})}}}
+  // hand the result back to the skeleton as body transforms
+  out(R,dt){const X=this.x,I=FP.ix,g=n=>X[I[n]];const lr=V().copy(g('hipL')).sub(g('hipR')),up=V().copy(g('pel')).sub(V().copy(g('hipL')).add(g('hipR')).multiplyScalar(.5)),pq=basisQ(up,lr),cl=V().copy(g('shoL')).sub(g('shoR')),cu=V().copy(g('nek')).sub(g('pel')),cq=basisQ(cu,cl);
+    const set=(n,q,jp)=>{const b=R.b[BO[n]];b.v.copy(jp).add(t1.copy(b.d.loc).applyQuaternion(q)).sub(b.x).divideScalar(Math.max(dt,.001)).clampLength(0,20);b.w.set(0,0,0);b.q.copy(q);b.x.copy(jp).add(t1.copy(b.d.loc).applyQuaternion(q));b.px.copy(b.x)};
+    const mid=V().copy(g('hipL')).add(g('hipR')).multiplyScalar(.5);set('pelvis',pq,mid.add(V(0,.05,0).applyQuaternion(pq)));set('belly',pq.clone().slerp(cq,.5),g('pel'));const cj=V().copy(g('pel')).lerp(g('nek'),.43);set('chest',cq,cj);set('head',basisQ(V().copy(g('hed')).sub(g('nek')),cl),g('nek'));
+    for(const s of['L','R']){const m=s==='L'?1:-1;const limb=(A,B,C,rn,def)=>{const u=V().copy(g(B)).sub(g(A)),l=V().copy(g(C)).sub(g(B));let n=u.clone().cross(l);if(n.lengthSq()<1e-5)n=this.nr[A]||def;else{n.normalize();const o=this.nr[A];if(o&&n.dot(o)<0&&u.angleTo(l)<.35)n=o;this.nr[A]=n.clone()}return[basisQ(u,n),basisQ(l,n)]};
+      const side=V(1,0,0),d=V(AD.x*m,AD.y,0),en=d.clone().cross(Z).normalize();let[a,b]=limb('hip'+s,'kne'+s,'ank'+s,0,V(1,0,0).applyQuaternion(pq));const rt=basisQ(V(0,-1,0),side).invert();set('thigh'+s,a.multiply(rt),g('hip'+s));set('shin'+s,b.multiply(rt),g('kne'+s));
+      const fd=V().copy(g('toe'+s)).sub(g('ank'+s)),rf=FP.P[I['toe'+s]].p.clone().sub(FP.P[I['ank'+s]].p),fx=V(1,0,0).applyQuaternion(R.b[BO['shin'+s]].q);set('foot'+s,basisQ(fd,fx).multiply(basisQ(rf,side).invert()),g('ank'+s));
+      [a,b]=limb('sho'+s,'elb'+s,'wri'+s,0,en.clone().applyQuaternion(cq));const ra2=basisQ(d,en).invert();set('uarm'+s,a.multiply(ra2),g('sho'+s));set('farm'+s,b.multiply(ra2),g('elb'+s));set('hand'+s,basisQ(V().copy(g('fin'+s)).sub(g('wri'+s)),this.nr['sho'+s]||en).multiply(ra2),g('wri'+s))}}
+}

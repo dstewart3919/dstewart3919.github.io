@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Character Movement Systems</title>
+<meta name="claude:search" content="Character Movement Systems: an interactive 3D demo of 47 effects game engines put on character models: motion matching on real motion capture, climbing and vaulting, ragdoll, powered ragdoll with strength profiles, foot IK, stair offset, flesh and muscle simulation, crowds, and a rewind timeline. A yellow crash-test dummy runs each one beside a grey twin with it off. Drive it, push it, or load your own rigged .glb character. Also known as a procedural animation or active ragdoll demo.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1b1c1e);--ink:light-dark(#17181a,#f2f1ec);--soft:light-dark(#5b5e63,#aeb0b3);--line:light-dark(#d9d8d2,#3a3c40);--fill:light-dark(#f0efea,#292b2e);--yel:#f7c400;--red:light-dark(#d22c17,#ff6a50)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,"Helvetica Neue",Arial,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}button{cursor:pointer;touch-action:manipulation}:focus-visible{outline:3px solid var(--red);outline-offset:2px}h1,h2,h3{font-family:"Barlow Semi Condensed",Barlow,Arial,sans-serif;font-weight:700}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#stage{position:relative;flex:1;min-height:0;background:#d9d8d2;overflow:hidden;color:#17181a}#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;-webkit-user-select:none;user-select:none}
+#top{position:absolute;left:14px;top:10px;right:14px;pointer-events:none}#top h1{margin:0;font-size:22px;line-height:1.1}#stat{margin:1px 0 0;font-size:15px;font-weight:500}
+#labels span{position:absolute;left:0;top:0;padding:1px 9px;font-weight:600;font-size:14px;border-radius:4px;background:#5a5f65;color:#fff;pointer-events:none}#labels .a{background:#f7c400;color:#17181a}
+#tools{position:absolute;right:10px;bottom:10px;display:grid;grid-template-columns:1fr 1fr;gap:6px}#tools button{min-height:46px;min-width:62px;padding:0 10px;border:0;border-radius:7px;background:#17181a;color:#fff;font-weight:600}#tools button[aria-pressed=true]{background:#f7c400;color:#17181a}
+#joy{position:absolute;left:12px;bottom:10px;width:104px;height:104px;border-radius:50%;background:rgba(23,24,26,.16);border:2px solid rgba(23,24,26,.5);touch-action:none;display:grid;place-items:center}#joy i{width:44px;height:44px;border-radius:50%;background:#17181a;display:block;pointer-events:none}
+#bRew{position:absolute;right:10px;top:10px;min-height:44px;padding:0 14px;border:0;border-radius:7px;background:#17181a;color:#fff;font-weight:600}#bRew[aria-pressed=true]{background:#e5341d}
+#rw{position:absolute;left:10px;right:10px;bottom:10px;background:#17181a;color:#fff;border-radius:9px;padding:10px 12px}#rw[hidden]{display:none}#rwc{display:block!important;position:static!important;width:100%!important;height:104px!important}#rw>div{display:flex;gap:10px;align-items:center;margin-top:6px}#rw button{min-height:44px;min-width:60px;border:0;border-radius:7px;background:#33363b;color:#fff;font-weight:600}#rw input{flex:1;height:44px;accent-color:#e5341d}#rwt{font-variant-numeric:tabular-nums;min-width:58px;font-weight:600}.rew #tools,.rew #joy{display:none!important}
+#load{position:absolute;inset:0;display:grid;place-items:center;font-weight:600;font-size:18px;background:#d9d8d2;padding:20px;text-align:center}
+</style>
+<main id="stage"><canvas id="view" aria-label="3D crash-test hall. Tap a dummy to hit it, drag it to pull it over, drag the background to turn the camera."></canvas>
+<div id="labels"></div><div id="top"><h1>Character Movement Systems</h1><p id="stat" role="status">Starting</p></div>
+<div id="joy" aria-label="Movement stick"><i></i></div><div id="tools"><button id="bJump">Jump</button><button id="bPush">Shove</button><button id="bDrop">Drop</button><button id="bSlow" aria-pressed="false">Slow</button></div>
+<button id="bRew" aria-pressed="false">Rewind</button><div id="rw" hidden><canvas id="rwc"></canvas><div><button id="rwp">Play</button><input type="range" id="rwr" min="0" max="1" step="0.0005" value="1" aria-label="Moment in the last ten seconds"><span id="rwt"></span><button id="rwl">Live</button></div></div><div id="load">Building the dummy</div></main>
+<style>
+#panel{display:flex;flex-direction:column;background:var(--bg);border-top:1px solid var(--line);height:min(44%,420px)}#panel.shut{height:auto}@media(max-width:899px){#panel.shut #body{display:none}}
+.row{position:relative;display:flex;overflow-x:auto;scrollbar-width:none;flex:none}.row::-webkit-scrollbar{display:none}
+#groups{gap:2px;background:#17181a;padding:0 6px}#groups button{flex:1 0 auto;min-height:44px;padding:0 10px;border:0;background:none;color:#d5d5d0;font-weight:600;font-size:15px}#groups button[aria-pressed=true]{background:#f7c400;color:#17181a}
+#list{gap:6px;padding:8px 10px}#list button{flex:none;min-height:44px;border:1px solid var(--line);border-radius:7px;background:none;font-size:15px;font-weight:600;padding:0 12px}#list button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#tabs{padding:0 6px;border-bottom:1px solid var(--line)}#tabs button{flex:1 0 auto;min-height:44px;padding:0 6px;font-size:15px;border:0;background:none;color:var(--soft);font-weight:600;border-bottom:3px solid transparent}#tabs button[aria-selected=true]{color:var(--ink);border-color:var(--yel)}#tabs #fold{flex:none;min-width:44px;font-size:18px}
+#body{flex:1;overflow-y:auto;padding:14px 16px 28px;-webkit-overflow-scrolling:touch}#body h2{font-size:25px;line-height:1.1;margin:0 0 4px}#body h3{font-size:18px;margin:18px 0 2px}#body p{margin:4px 0 8px;max-width:62ch}#body .src{color:var(--soft);font-size:15px}
+.sw{display:flex;flex-wrap:wrap;gap:0 22px}.cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:0 14px}
+label.c{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600;cursor:pointer}label.c input{width:22px;height:22px;accent-color:#17181a;flex:none;margin:0}:root[data-theme=dark] label.c input{accent-color:#f7c400}@media(prefers-color-scheme:dark){:root:not([data-theme=light]) label.c input{accent-color:#f7c400}}
+label.s{display:grid;grid-template-columns:1fr auto;gap:0 10px;margin:8px 0;font-weight:600}label.s output{font-variant-numeric:tabular-nums;font-weight:500;color:var(--soft)}label.s input{grid-column:1/-1;width:100%;height:34px;accent-color:#e0a800;margin:0}
+.eq{font:italic 17px/1.5 "Cambria Math",Cambria,Georgia,serif;background:var(--fill);border-radius:7px;padding:9px 12px;margin:10px 0;overflow-x:auto;white-space:nowrap}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0}.chips button,.filebtn{min-height:44px;padding:0 13px;border:1px solid var(--line);border-radius:7px;background:none;font-weight:600;display:inline-flex;align-items:center;cursor:pointer}.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}.filebtn input{position:absolute;opacity:0;width:1px;height:1px}.filebtn:focus-within{outline:3px solid var(--red)}
+.bm{display:grid;grid-template-columns:120px 1fr;gap:16px;align-items:center}.bm svg [data-r]{cursor:pointer}.num{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 16px;margin:10px 0}.num div{border-top:2px solid var(--ink);padding-top:5px;font-size:15px;color:var(--soft)}.num b{display:block;font-size:25px;line-height:1.15;color:var(--ink);font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:4px 20px;font-size:15px}.two b{display:block}
+.big{min-height:46px;border:0;border-radius:7px;background:#f7c400;color:#17181a;font-weight:600;margin:6px 0;padding:0 18px}
+@media(min-width:900px){body{flex-direction:row}#panel,#panel.shut{width:400px;height:100%;border-top:0;border-left:1px solid var(--line)}#tabs #fold,#joy{display:none}#groups,#list{flex-wrap:wrap}#groups{padding:6px}#groups button{border-radius:5px}#top h1{font-size:30px}#top{top:16px;left:20px}#tools{grid-template-columns:repeat(4,auto);right:16px;bottom:16px}}
+@media(max-height:520px) and (max-width:899px){body{flex-direction:row}#panel,#panel.shut{width:46%;height:100%;border-top:0;border-left:1px solid var(--line)}#tabs #fold{display:none}}
+</style>
+<section id="panel" aria-label="Effects and controls"><div id="groups" class="row"></div><div id="list" class="row"></div><div id="tabs" class="row" role="tablist"></div><div id="body"></div></section>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="rig.js"></script><script src="world.js"></script><script src="ragdoll.js"></script><script src="gait.js"></script><script src="skin.js"></script><script src="dummy.js"></script><script src="motion.js"></script><script src="traverse.js"></script><script src="profiles.js"></script><script src="fastdoll.js"></script><script src="flesh.js"></script><script src="models.js"></script><script src="crowd.js"></script><script src="rewind.js"></script><script src="crawler.js"></script><script src="effects.js"></script><script src="main.js"></script>
+</body></html>
