@@ -1,0 +1,3904 @@
+{
+"rex": {
+"parts": [
+"3-segment legs with planted toes",
+"neck, jaw, tail chains"
+],
+"clips": [
+"Walk (rebuilt)",
+"Run (rebuilt)",
+"Feed",
+"Sniff the Trail",
+"Shake Off",
+"kept: Idle, Roar, Bite, Look Around, Tail Swipe, Stomp"
+],
+"left": []
+},
+"stego": {
+"parts": [
+"4 legs with planted feet",
+"neck and tail chains"
+],
+"clips": [
+"Graze (rebuilt)",
+"Tail Swing (rebuilt)",
+"Rear Up",
+"Stand Off",
+"kept: Idle, Walk, Trot, Look Around, Bellow"
+],
+"left": []
+},
+"meg": {
+"parts": [
+"spine chain to the tail fin",
+"two-part pectoral fins",
+"jaw",
+"dorsal fin"
+],
+"clips": [
+"Bank Turn (rebuilt)",
+"Stalk",
+"Death Roll",
+"Tail Slap",
+"raised: Thrash, Lunge",
+"kept: Cruise, Swim, Bite, Gape"
+],
+"left": []
+},
+"trooper": {
+"parts": [
+"legs with planted feet",
+"three-part spine, arms, neck"
+],
+"clips": [
+"Crouch Walk",
+"Jump",
+"Dodge",
+"Throw",
+"Salute",
+"kept: Idle, Walk, Run, Take Cover, Hand Signal, Scan"
+],
+"left": []
+},
+"walker": {
+"parts": [
+"legs with planted feet",
+"spine, neck, arms and hands that lag"
+],
+"clips": [
+"Hungry Run",
+"Swipe",
+"Howl",
+"Stagger",
+"Collapse (rebuilt)",
+"kept: Idle, Shamble, Lunge"
+],
+"left": []
+},
+"mech": {
+"parts": [
+"legs with planted feet",
+"arms, hands and fingers",
+"lights by glow curve"
+],
+"clips": [
+"Side Step",
+"Guard",
+"Overload",
+"Kneel",
+"Power Cycle (lights go down and flicker on)",
+"kept: Idle, Walk, March, Punch, Hammer Smash, Stomp, Scan"
+],
+"left": []
+},
+"t01_testbot": {
+"parts": [
+"new knees, ankles and wrists (shells were already separate)",
+"planted feet"
+],
+"clips": [
+"Idle",
+"Walk",
+"Run",
+"Jump",
+"Wave",
+"Look Around",
+"Bow",
+"Dance Step",
+"Boot Up",
+"Joint Test"
+],
+"left": []
+},
+"xbot": {
+"parts": [
+"clips only, mesh untouched"
+],
+"clips": [
+"Sad pose (breathes, shifts weight, sighs)",
+"Sneak pose (breathes, looks round)",
+"Crouch Walk",
+"Duck and Weave",
+"Victory",
+"Walk and Run: ground now runs at the feet's own speed",
+"kept: Jump, Agree, Head shake, Idle and all dances"
+],
+"left": [
+"Run has a small loop step in the original clip"
+]
+},
+"sword": {
+"parts": [
+"blade that flexes and rings"
+],
+"clips": [
+"Display",
+"Slash",
+"Overhead Cut",
+"Thrust",
+"Parry",
+"Flourish",
+"Salute"
+],
+"left": []
+},
+"runesword": {
+"parts": [
+"wing.L / wing.R of the guard",
+"blade that flexes",
+"runes and gems by glow curve"
+],
+"clips": [
+"Display",
+"Idle",
+"Awaken",
+"Slash",
+"Thrust",
+"Whirl"
+],
+"left": [
+"Flourish replaced by Whirl"
+]
+},
+"energysword": {
+"parts": [
+"beam (blade slides into the hilt)",
+"fin.L / fin.R"
+],
+"clips": [
+"Display",
+"Idle",
+"Ignite",
+"Slash",
+"Thrust",
+"Overcharge",
+"Flourish"
+],
+"left": []
+},
+"pistol": {
+"parts": [
+"muzzle ring",
+"energy cell",
+"glands",
+"trigger",
+"ring"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Triple Shot",
+"Charge",
+"Swap Cell"
+],
+"left": []
+},
+"cannon": {
+"parts": [
+"muzzle",
+"core",
+"rear plug",
+"sight rail",
+"gill.L/.R",
+"dial",
+"trigger"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Charge",
+"Take Aim",
+"Vent"
+],
+"left": []
+},
+"spine": {
+"parts": [
+"4 fin rows",
+"muzzle",
+"collar clamps",
+"eye.L / eye.R",
+"trigger"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Spine Volley",
+"Charge",
+"Startle"
+],
+"left": []
+},
+"claw": {
+"parts": [
+"4 claws",
+"tongue",
+"gill.L/.R",
+"soft crest",
+"trigger"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Charge",
+"Snatch",
+"Ripple"
+],
+"left": []
+},
+"rifle": {
+"parts": [
+"barrel",
+"prongs",
+"magazine",
+"trigger",
+"charging handle",
+"scope crystal",
+"hood"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Burst",
+"Charge",
+"Reload",
+"Cool Down"
+],
+"left": []
+},
+"hawk": {
+"parts": [
+"leg.L/.R and foot.L/.R",
+"three-part wings, tail, head"
+],
+"clips": [
+"Search",
+"Hover",
+"Strike",
+"kept: Soar, Flap, Bank Turn, Stoop"
+],
+"left": []
+},
+"crystalstaff": {
+"parts": [
+"cage that opens",
+"crystal",
+"wing.L/.R"
+],
+"clips": [
+"Display",
+"Idle",
+"Raise",
+"Cast",
+"Strike the Ground",
+"Twirl"
+],
+"left": []
+},
+"druidstaff": {
+"parts": [
+"bending crown and twigs",
+"amber drop on a pendulum"
+],
+"clips": [
+"Display",
+"Idle",
+"Raise",
+"Call the Wood",
+"Strike the Ground",
+"Twirl"
+],
+"left": []
+},
+"fighter": {
+"parts": [
+"landing gear with doors (3)",
+"belly bay with two leaves and a rack",
+"air brake",
+"rudders",
+"canopy, flaps, stabilators, nozzles"
+],
+"clips": [
+"Hover",
+"Cruise",
+"Barrel Roll",
+"Bank Turn",
+"Climb",
+"Air Brake",
+"Land and Lift Off",
+"Weapon Bay",
+"Systems Check"
+],
+"left": []
+},
+"hypercar": {
+"parts": [
+"canopy (front hinge) with the wiper on it",
+"wheels, front hubs, wing flap, body on springs"
+],
+"clips": [
+"Idle (rebuilt)",
+"Start Up",
+"Drift",
+"Cockpit Open",
+"kept: Drive, Launch, Corner, Brake, Systems Check"
+],
+"left": [
+"doors stay shut: the sides are one closed skin; the canopy opens instead"
+]
+},
+"supercar": {
+"parts": [
+"sliding glass roof with the wiper on it",
+"wheels, front hubs, wing flap, body on springs"
+],
+"clips": [
+"Idle (rebuilt)",
+"Start Up",
+"Slalom",
+"Roof Open",
+"kept: Drive, Launch, Corner, Brake, Systems Check"
+],
+"left": [
+"doors stay shut: the sides are one closed skin; the roof opens instead"
+]
+},
+"hovercar": {
+"parts": [
+"canopy with gas struts",
+"4 thrusters and flames",
+"rear wing"
+],
+"clips": [
+"Board",
+"Boost Jump",
+"kept: Hover, Cruise, Launch, Drift Turn, Park"
+],
+"left": []
+},
+"tank": {
+"parts": [
+"3 hatches",
+"2 whip antennas",
+"roof gun",
+"tracks run opposite ways in the pivot turn"
+],
+"clips": [
+"Pivot Turn",
+"Overwatch",
+"Crew Check",
+"antennas added to: Idle, Drive, Reverse, Fire",
+"kept: Traverse and Aim"
+],
+"left": []
+},
+"gunboat": {
+"parts": [
+"deck hatch in two leaves",
+"twin gun on a lift (new)",
+"periscope",
+"sensor head",
+"propeller",
+"jets",
+"bending masts"
+],
+"clips": [
+"Idle",
+"Cruise",
+"Hard Turn",
+"Deck Gun",
+"Silent Running"
+],
+"left": []
+},
+"raider": {
+"parts": [
+"bending wing tips",
+"8 spine plate groups",
+"recoiling barrel pairs",
+"gun mounts"
+],
+"clips": [
+"Idle (rebuilt)",
+"Attack Run",
+"Wake Up",
+"raised: Banking Turn",
+"kept: Cruise"
+],
+"left": [
+"wing-tip engine flames are tied to the hull in viewer.js; should use nodes wing.L and wing.R"
+]
+},
+"boat": {
+"parts": [
+"turning radar bar",
+"search light (new)",
+"jet nozzles",
+"whip antennas"
+],
+"clips": [
+"Idle",
+"Cruise",
+"Hard Turn",
+"Rough Sea",
+"Search"
+],
+"left": []
+},
+"rocks": {
+"parts": [
+"no skin: 35 rock nodes move on their own"
+],
+"clips": [
+"Idle",
+"Turntable",
+"Floating Stones",
+"Tremor"
+],
+"left": []
+},
+"w01_voidlancer": {
+"parts": [
+"4 muzzle claws",
+"upper and lower beak",
+"6 flank spikes",
+"chest, neck and glass bladders (breathing)",
+"tail-like stock",
+"lit core"
+],
+"clips": [
+"Idle",
+"Fire",
+"Charge",
+"Claw Flex",
+"Startle"
+],
+"left": []
+},
+"w02_hivespitter": {
+"parts": [
+"upper and lower jaw",
+"8 fangs",
+"8 barbs",
+"5 gulping rings along the body",
+"brood sac with its glass",
+"lit throat"
+],
+"clips": [
+"Idle",
+"Fire",
+"Triple Spit",
+"Brood Stir",
+"Hiss"
+],
+"left": []
+},
+"w03_crimsonthorn": {
+"parts": [
+"34 thorns, each on its own root",
+"three ruby hearts with their glass",
+"long snout in two bending sections",
+"tail end of the stock"
+],
+"clips": [
+"Idle",
+"Fire",
+"Bristle",
+"Scent",
+"Heartbeat"
+],
+"left": []
+},
+"w04_pearlweaver": {
+"parts": [
+"four-barrel cluster that turns",
+"4 sliding barrels",
+"breathing pearl flanks, collar and palm swell",
+"top crest",
+"stock"
+],
+"clips": [
+"Idle",
+"Fire",
+"Weave",
+"Spin Up",
+"Raise Crest"
+],
+"left": []
+},
+"w05_abyssmaw": {
+"parts": [
+"two rings of 40 teeth, each tooth folds",
+"lip",
+"glowing gullet",
+"four gulping body rings",
+"eye domes with moving pearls",
+"10 horns",
+"stock"
+],
+"clips": [
+"Idle",
+"Fire",
+"Grind",
+"Swallow",
+"Look Around"
+],
+"left": []
+},
+"w06_sporelauncher": {
+"parts": [
+"6 muzzle claws",
+"upper and lower jaw",
+"12 side spore sacs with glass, 3 pairs on top",
+"gill collar",
+"glowing bud",
+"stock"
+],
+"clips": [
+"Idle",
+"Fire",
+"Bloom",
+"Spore Swell",
+"Recoil Shy"
+],
+"left": [
+"trigger is part of the one-piece skin and stays still"
+]
+},
+"w07_emberfang": {
+"parts": [
+"beak in two bending sections",
+"2 fangs",
+"8 quills",
+"ember eye, bellows flank",
+"spur",
+"tail"
+],
+"clips": [
+"Idle",
+"Fire",
+"Stoke",
+"Snap",
+"Cool Down"
+],
+"left": []
+},
+"w08_gloamscythe": {
+"parts": [
+"upper and lower tong",
+"4 prongs",
+"sliding barrel",
+"4 clamps on the light rails",
+"cell under the body comes out (with its bay)",
+"rippling scales and gem rows",
+"stock"
+],
+"clips": [
+"Idle",
+"Fire",
+"Reload",
+"Tong Flex",
+"Scale Ripple"
+],
+"left": [
+"trigger is part of the one-piece skin and stays still"
+]
+},
+"w09_frostsiren": {
+"parts": [
+"25 ice shards, each on its own root",
+"spear tip that slides and turns on a lit shaft",
+"glowing core",
+"stock"
+],
+"clips": [
+"Idle",
+"Fire",
+"Ice Drill",
+"Shatter Bloom",
+"Freeze Up"
+],
+"left": []
+},
+"w10_marrowburst": {
+"parts": [
+"4 sliding bone barrels",
+"8 marrow bladders with glass, crown pair on top",
+"4 body rings (the marrow travels)",
+"stock bone"
+],
+"clips": [
+"Idle",
+"Fire",
+"Marrow Pump",
+"Crack Knuckles",
+"Shudder"
+],
+"left": []
+},
+"w11_nestwarden": {
+"parts": [
+"seven-barrel drum that turns, six barrels slide",
+"6 vines in two bending sections",
+"6 eyes with lids that blink",
+"belly, neck, two coils on top",
+"curl, hook, stock"
+],
+"clips": [
+"Idle",
+"Fire",
+"Writhe",
+"Brood Watch",
+"Clutch"
+],
+"left": []
+},
+"w12_silkneedle": {
+"parts": [
+"silver needle that thrusts and turns",
+"3 rings that run along the snout",
+"6 bristle legs",
+"8 eyes that blink",
+"6 spines",
+"breathing abdomen, snout, stock"
+],
+"clips": [
+"Idle",
+"Fire",
+"Spin Silk",
+"Leg Flex",
+"Eight Eyes"
+],
+"left": []
+},
+"w13_tidecaller": {
+"parts": [
+"conch bell that flares",
+"16 vanes that turn inside it",
+"pearl",
+"neck that stretches and pulls in",
+"3 neck rings",
+"breathing shell",
+"stock"
+],
+"clips": [
+"Idle",
+"Sound the Tide",
+"Fire",
+"Undertow",
+"Withdraw"
+],
+"left": [
+"trigger is part of the one-piece skin and stays still"
+]
+},
+"w28_railspear": {
+"parts": [
+"top rail and muzzle fork that run out on beams",
+"2 tines",
+"9 accelerator rings",
+"cheek plates over heat plates",
+"counterweight at the rear",
+"trigger"
+],
+"clips": [
+"Idle",
+"Fire",
+"Charge",
+"Extend Rail",
+"Overheat"
+],
+"left": []
+},
+"w29_arcpulse": {
+"parts": [
+"big arc ring",
+"square head that runs out on a lit shaft",
+"2 head jaws and 3 light bars",
+"flip-up sight",
+"power pack with its tray",
+"spring pad of the stock",
+"trigger"
+],
+"clips": [
+"Idle",
+"Fire",
+"Ring Spin Up",
+"Take Aim",
+"Pack Swap"
+],
+"left": []
+},
+"w27_plasmariflepx": {
+"parts": [
+"sliding muzzle on a sleeve",
+"light rotor with 14 lamps and 6 lugs",
+"core",
+"4 hinged heat vents with lit bays",
+"plasma cell and its bay"
+],
+"clips": [
+"Idle",
+"Fire",
+"Charge",
+"Vent Heat",
+"Cell Swap"
+],
+"left": [
+"the long side coil is painted on the skin: glow only"
+]
+},
+"w30_solarlance": {
+"parts": [
+"telescoping gold barrel",
+"4 ray prongs",
+"side discs on lit axles",
+"crown glass",
+"2 solar wings over lit bays",
+"sun cell with its bay"
+],
+"clips": [
+"Idle",
+"Fire",
+"Sunrise",
+"Beam",
+"Cell Swap"
+],
+"left": []
+},
+"w31_gaussbreaker": {
+"parts": [
+"heavy muzzle drum with 8 lugs on a sleeve",
+"slug in the bore",
+"glass lid with 4 pairs of capacitors under it",
+"2 belly flaps with hot bays"
+],
+"clips": [
+"Idle",
+"Fire",
+"Spool Up",
+"Capacitor Lift",
+"Overheat"
+],
+"left": [
+"the big side coil is painted on the skin: glow only"
+]
+},
+"w32_photonpistol": {
+"parts": [
+"front shroud over lit works",
+"lens barrel that telescopes and turns",
+"iris",
+"folding brace",
+"flip-up rear sight",
+"light tubes",
+"trigger"
+],
+"clips": [
+"Idle",
+"Fire",
+"Lens Focus",
+"Overcharge",
+"Fold Brace"
+],
+"left": []
+},
+"w33_ioncutter": {
+"parts": [
+"4 cutter prongs on push rods",
+"barrel on a sleeve",
+"core",
+"2 striped hatches over a hot bay"
+],
+"clips": [
+"Idle",
+"Fire",
+"Cutting Beam",
+"Prong Check",
+"Overheat"
+],
+"left": []
+},
+"w34_novalauncher": {
+"parts": [
+"big muzzle crown on a lit sleeve",
+"2 side dials on axles",
+"2 bay doors, 3 nova cells behind each"
+],
+"clips": [
+"Idle",
+"Launch",
+"Nova Charge",
+"Ring Lock",
+"Open Bays"
+],
+"left": []
+},
+"w35_singularityrail": {
+"parts": [
+"floating muzzle ring that wobbles like a gyroscope",
+"4 lugs that slide in and out",
+"2 side dials",
+"dark cell with its bay",
+"2 cooling fins over lit bays"
+],
+"clips": [
+"Idle",
+"Fire",
+"Event Horizon",
+"Collapse",
+"Cell Swap"
+],
+"left": []
+},
+"w36_teslaarc": {
+"parts": [
+"6 electrodes that spread",
+"turning copper collar",
+"arc orb",
+"knife switch on top with copper blades",
+"fuse that pops out below"
+],
+"clips": [
+"Idle",
+"Fire",
+"Arc Dance",
+"Throw Switch",
+"Overload"
+],
+"left": [
+"the coil inside the glass is painted on the skin, so it glows but does not turn"
+]
+},
+"w37_cryoprojector": {
+"parts": [
+"turning ice bell",
+"44 icicles in 16 groups that flex and grow",
+"2 cold tanks that lift out of lit cradles"
+],
+"clips": [
+"Idle",
+"Frost Spray",
+"Ice Growth",
+"Tank Swap",
+"Shake Off"
+],
+"left": []
+},
+"w38_prismblaster": {
+"parts": [
+"slide with a rainbow barrel under it",
+"12 prisms that turn and pop out",
+"muzzle lens",
+"magazine with light cells"
+],
+"clips": [
+"Idle",
+"Fire",
+"Prism Cascade",
+"Reload",
+"Overcharge"
+],
+"left": []
+},
+"w39_boneripper": {
+"parts": [
+"head",
+"jaw",
+"rib cage",
+"three spine groups",
+"tail with claw",
+"eyes with lids"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Bite",
+"Bone Rattle",
+"Stalk"
+],
+"left": []
+},
+"w40_hornspike": {
+"parts": [
+"turning horn",
+"ten back spikes",
+"belly",
+"hind claw",
+"six eyes with lids"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Horn Drill",
+"Bristle",
+"Doze"
+],
+"left": [
+"the horn is not perfectly round where it was cut; a dark collar fills the joint while it spins"
+]
+},
+"w41_mawshotgun": {
+"parts": [
+"head",
+"jaw",
+"three gullet swells",
+"tail stock",
+"four eyes with lids"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Devour",
+"Swallow",
+"Snarl"
+],
+"left": []
+},
+"w42_chitinsting": {
+"parts": [
+"two-joint sting",
+"mandible",
+"glass venom sacs",
+"back plates",
+"tail"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Sting Jab",
+"Venom Charge",
+"Chitter"
+],
+"left": []
+},
+"w43_demoncannon": {
+"parts": [
+"head",
+"jaw",
+"throat",
+"chest",
+"spur",
+"tail",
+"four eyes with lids"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Hellfire Breath",
+"Demon Roar",
+"Slumber"
+],
+"left": []
+},
+"w44_tusklauncher": {
+"parts": [
+"four tusks",
+"body",
+"butt with crest",
+"eyes with lids"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Gore",
+"Tusk Clash",
+"Shake Off"
+],
+"left": []
+},
+"w45_wraithfang": {
+"parts": [
+"two-joint beak",
+"lower fang",
+"body",
+"thorns",
+"crown",
+"heel",
+"eyes with lids"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Snap",
+"Haunt",
+"Shiver"
+],
+"left": []
+},
+"w46_gutterhound": {
+"parts": [
+"head",
+"jaw",
+"snout",
+"ears",
+"chest",
+"rump and tail",
+"eyes with lids"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Bark",
+"Sniff",
+"Growl"
+],
+"left": []
+},
+"w47_widowkiss": {
+"parts": [
+"upper and lower two-joint fangs",
+"two gripping legs",
+"abdomen",
+"brow",
+"butt"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Venom Bite",
+"Threat Pose",
+"Skitter"
+],
+"left": [
+"tiny eyes only glow, no lids"
+]
+},
+"w48_ribcageauto": {
+"parts": [
+"beating heart",
+"front and rear ribs",
+"spine ridge",
+"snout and muzzle",
+"tail"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Racing Heart",
+"Rib Crunch",
+"Flatline"
+],
+"left": [
+"ribs move as two soft groups, not one by one"
+]
+},
+"w49_krakenspitter": {
+"parts": [
+"three neck links",
+"beak",
+"ink bag",
+"three tail links",
+"spur",
+"eyes with lids"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Writhe",
+"Beak Snap",
+"Deep Gulp"
+],
+"left": []
+},
+"w50_titanskullcannon": {
+"parts": [
+"skull",
+"jaw",
+"chest",
+"horn",
+"crests",
+"butt",
+"four eyes with lids"
+],
+"clips": [
+"Display",
+"Idle",
+"Fire",
+"Awaken",
+"Grind Jaw",
+"Earth Shaker"
+],
+"left": []
+},
+"w51_constableauto": {
+"parts": [
+"slide",
+"barrel and rod",
+"trigger",
+"magazine",
+"empty case"
+],
+"clips": [
+"Display",
+"Fire",
+"Double Tap",
+"Reload",
+"Last Round"
+],
+"left": []
+},
+"w52_magnumjudge": {
+"parts": [
+"turning, swinging cylinder on a crane",
+"six rounds",
+"hammer",
+"trigger"
+],
+"clips": [
+"Display",
+"Fire",
+"Reload",
+"Cylinder Roulette",
+"Showdown"
+],
+"left": [
+"the new cylinder repeats one sixth of the old skin six times, so its pattern differs slightly from before"
+]
+},
+"w53_dustdevilrevolver": {
+"parts": [
+"front half on a hinge",
+"turning cylinder under its bands",
+"six rounds",
+"hammer",
+"trigger"
+],
+"clips": [
+"Display",
+"Fire",
+"Wild Shots",
+"Break Open Reload",
+"Loose Screws"
+],
+"left": [
+"the new cylinder repeats one sixth of the old skin six times, so its pattern differs slightly from before",
+"one small stud on top is a plain replacement"
+]
+},
+"w54_compactcarry": {
+"parts": [
+"slide",
+"barrel",
+"trigger",
+"magazine",
+"empty case"
+],
+"clips": [
+"Display",
+"Fire",
+"Reload",
+"Quick Draw",
+"Press Check"
+],
+"left": []
+},
+"w55_burstmachinepistol": {
+"parts": [
+"sliding stock on rods",
+"folding foregrip",
+"bolt handle",
+"magazine",
+"trigger",
+"empty case"
+],
+"clips": [
+"Display",
+"Burst",
+"Full Auto",
+"Reload",
+"Stow And Deploy"
+],
+"left": [
+"small charging handles added; only the last shot of a burst throws a case"
+]
+},
+"w56_duelistlongslide": {
+"parts": [
+"long slide",
+"barrel",
+"hammer",
+"trigger",
+"magazine",
+"empty case"
+],
+"clips": [
+"Display",
+"Fire",
+"Reload",
+"Duelist Salute",
+"Set The Hammer"
+],
+"left": []
+},
+"w57_marshalsingleaction": {
+"parts": [
+"turning cylinder on its pin",
+"hammer",
+"trigger",
+"loading lever",
+"rammer"
+],
+"clips": [
+"Display",
+"Fire",
+"Fan The Hammer",
+"Load Chambers",
+"Finger Twirl"
+],
+"left": [
+"the new cylinder repeats one sixth of the old skin six times, so its pattern differs slightly from before"
+]
+},
+"w58_tigerstripeauto": {
+"parts": [
+"slide",
+"barrel",
+"hammer",
+"trigger",
+"magazine",
+"lamp",
+"empty case"
+],
+"clips": [
+"Display",
+"Fire",
+"Mag Dump",
+"Reload",
+"Lamp Strobe"
+],
+"left": []
+},
+"w59_handcannon600": {
+"parts": [
+"sliding upper",
+"barrel",
+"box magazine",
+"trigger",
+"empty case"
+],
+"clips": [
+"Display",
+"Fire",
+"Reload",
+"Rack The Upper",
+"Heavy Aim"
+],
+"left": [
+"the shell rack on the side travels with the sliding upper"
+]
+},
+"w60_patrolrevolver": {
+"parts": [
+"turning, swinging cylinder on a crane",
+"six rounds",
+"hammer",
+"trigger"
+],
+"clips": [
+"Display",
+"Fire",
+"Rapid Fire",
+"Reload",
+"Cylinder Spin",
+"Take Aim"
+],
+"left": [
+"the new cylinder repeats one sixth of the old skin six times, so its pattern differs slightly from before"
+]
+},
+"w61_wastelandzippistol": {
+"parts": [
+"tipping barrel on a pin",
+"shell",
+"side striker",
+"trigger"
+],
+"clips": [
+"Display",
+"Fire",
+"Tip And Load",
+"Misfire",
+"Pull The Striker"
+],
+"left": [
+"small striker knobs added on both sides (4 mm)"
+]
+},
+"w62_skirmisherdualstack": {
+"parts": [
+"slide",
+"barrel and rod",
+"magazine",
+"trigger",
+"empty case"
+],
+"clips": [
+"Display",
+"Fire",
+"Rapid Fire",
+"Reload",
+"Clear Jam"
+],
+"left": []
+},
+"w63_riotpump": {
+"parts": [
+"pump with action bars",
+"magazine tube",
+"trigger",
+"loaded shell",
+"empty shell"
+],
+"clips": [
+"Display",
+"Fire",
+"Rack The Pump",
+"Slam Fire",
+"Load Shells"
+],
+"left": []
+},
+"w64_coachgun": {
+"parts": [
+"tipping barrels",
+"two shells",
+"hammers",
+"two triggers",
+"hinge pin"
+],
+"clips": [
+"Display",
+"Fire",
+"Both Barrels",
+"Break Open Reload",
+"Set Both Hammers"
+],
+"left": []
+},
+"w66_drumsweeper": {
+"parts": [
+"detachable drum",
+"turning hubs",
+"fore-end",
+"trigger",
+"empty shell"
+],
+"clips": [
+"Display",
+"Fire",
+"Room Sweep",
+"Swap Drum",
+"Wind The Drum"
+],
+"left": [
+"the drum body itself is oval, so only its hubs turn"
+]
+},
+"w67_bullpupbreacher": {
+"parts": [
+"sliding fore-end",
+"barrel and tube",
+"magazine",
+"trigger",
+"empty shell"
+],
+"clips": [
+"Display",
+"Fire",
+"Work The Slide",
+"Reload",
+"Breach The Door"
+],
+"left": []
+},
+"w20_sentry45": {
+"parts": [
+"slide",
+"barrel",
+"trigger",
+"magazine",
+"lamp",
+"empty case"
+],
+"clips": [
+"Display",
+"Fire",
+"Controlled Pair",
+"Reload",
+"Press Check",
+"Light Search"
+],
+"left": []
+},
+"w26_wardenrevolver": {
+"parts": [
+"turning, swinging cylinder on a crane",
+"six rounds",
+"hammer",
+"trigger",
+"lamp"
+],
+"clips": [
+"Display",
+"Fire",
+"Double Tap",
+"Reload",
+"Lamp Sweep",
+"Chamber Whirl"
+],
+"left": [
+"the new cylinder repeats one sixth of the old skin six times, so its pattern differs slightly from before"
+]
+},
+"w14_rangerar9": {
+"parts": [
+"trigger",
+"mag",
+"stock",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Burst",
+"Reload",
+"Bolt Check",
+"Set Stock",
+"Inspect"
+],
+"left": []
+},
+"w15_breacher12": {
+"parts": [
+"trigger",
+"pump",
+"case",
+"shell"
+],
+"clips": [
+"Display",
+"Fire",
+"Slam Fire",
+"Load Shells",
+"Rack Pump",
+"Inspect"
+],
+"left": [
+"cases drop from below (the side saddle covers the port)"
+]
+},
+"w16_longwatch": {
+"parts": [
+"trigger",
+"mag",
+"handle",
+"legs",
+"top",
+"side",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Work the Bolt",
+"Reload",
+"Fold Bipod",
+"Dial the Scope",
+"Steady Shot"
+],
+"left": []
+},
+"w17_hornetsmg": {
+"parts": [
+"trigger",
+"mag",
+"stock",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Full Auto",
+"Reload",
+"Fold Stock",
+"Power Check"
+],
+"left": []
+},
+"w18_anvilcannon": {
+"parts": [
+"trigger",
+"mag",
+"barrel",
+"grip",
+"cover",
+"case"
+],
+"clips": [
+"Display",
+"Fire",
+"Heavy Volley",
+"Swap Ammo Box",
+"Feed Cover",
+"Carry Handle",
+"Inspect"
+],
+"left": []
+},
+"w19_hammerfall": {
+"parts": [
+"trigger",
+"tube",
+"grip",
+"rocket"
+],
+"clips": [
+"Display",
+"Fire",
+"Load Rocket",
+"Arm",
+"Fold Grip",
+"Shoulder"
+],
+"left": [
+"no rear blast effect (viewer has one flash bone)"
+]
+},
+"w21_marauderdmr": {
+"parts": [
+"trigger",
+"mag",
+"top",
+"side",
+"sight",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Quick Pair",
+"Swap Drum",
+"Rack Bolt",
+"Dial the Scope",
+"Flip Front Sight"
+],
+"left": []
+},
+"w22_rivetgun": {
+"parts": [
+"trigger",
+"ram",
+"needle",
+"valve"
+],
+"clips": [
+"Display",
+"Fire",
+"Rapid Rivets",
+"Build Pressure",
+"Vent Steam",
+"Inspect"
+],
+"left": [
+"gauge needle is tiny; its travel only reads close up"
+]
+},
+"w23_grenadiergl": {
+"parts": [
+"trigger",
+"drum",
+"shell",
+"grip"
+],
+"clips": [
+"Display",
+"Fire",
+"Drum Volley",
+"Reload Drum",
+"Fold Front Grip",
+"Inspect"
+],
+"left": [
+"the drum is a flat relief block, so it swings out and jogs per shot but cannot rotate"
+]
+},
+"w24_vanguardcarbine": {
+"parts": [
+"trigger",
+"bolt",
+"stock",
+"mag"
+],
+"clips": [
+"Display",
+"Fire",
+"Long Burst",
+"Reload",
+"Fold Stock",
+"Target Lock",
+"Charge"
+],
+"left": []
+},
+"w25_ironcladautoshotgun": {
+"parts": [
+"trigger",
+"mag",
+"drum",
+"sleeve",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Full Auto",
+"Swap Drum",
+"Spin the Drum",
+"Rack Bolt"
+],
+"left": []
+},
+"w68_swatauto12": {
+"parts": [
+"trigger",
+"case",
+"bolt",
+"shell"
+],
+"clips": [
+"Display",
+"Fire",
+"Rapid Fire",
+"Load Shells",
+"Rack Bolt",
+"Light Strobe"
+],
+"left": [
+"light strobe is by glow only and the lamp is small"
+]
+},
+"w69_leverhunter": {
+"parts": [
+"trigger",
+"lever",
+"hammer",
+"case",
+"bolt",
+"shell"
+],
+"clips": [
+"Display",
+"Fire",
+"Rapid Lever",
+"Load Rounds",
+"Cock the Hammer",
+"Inspect"
+],
+"left": []
+},
+"w70_salvagescattergun": {
+"parts": [
+"trigger",
+"pump",
+"rack",
+"case"
+],
+"clips": [
+"Display",
+"Fire",
+"Double Blast",
+"Swap Shell Rack",
+"Rack Pump",
+"Shake It",
+"Inspect"
+],
+"left": []
+},
+"w71_tigerpump": {
+"parts": [
+"trigger",
+"pump",
+"stock",
+"shell",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Slam Fire",
+"Load Shells",
+"Rack Pump",
+"Fold Stock"
+],
+"left": []
+},
+"w72_quadbarrelhammer": {
+"parts": [
+"trigger",
+"barrels",
+"shells"
+],
+"clips": [
+"Display",
+"Fire",
+"Quad Blast",
+"Break and Reload",
+"Check Chambers",
+"Inspect"
+],
+"left": []
+},
+"w73_rotaryshellslinger": {
+"parts": [
+"trigger",
+"crane",
+"drum",
+"shell"
+],
+"clips": [
+"Display",
+"Fire",
+"Fan the Drum",
+"Spin the Drum",
+"Reload",
+"Inspect"
+],
+"left": [
+"no open chambers modelled in the drum"
+]
+},
+"w74_trenchsweeper": {
+"parts": [
+"trigger",
+"trigger2",
+"mag",
+"drum",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Second Trigger",
+"Sweep",
+"Swap Drum",
+"Rack Bolt",
+"Showman Roll"
+],
+"left": []
+},
+"w75_whirlwindminigun": {
+"parts": [
+"trigger",
+"spin",
+"mag",
+"grip",
+"belt",
+"case"
+],
+"clips": [
+"Display",
+"Fire",
+"Short Burst",
+"Spin Up",
+"Swap Ammo Box",
+"Carry Handle"
+],
+"left": []
+},
+"w76_vulcancompact": {
+"parts": [
+"trigger",
+"spin",
+"mag",
+"hose",
+"chute",
+"case"
+],
+"clips": [
+"Display",
+"Fire",
+"Three Bursts",
+"Spin Up",
+"Overheat",
+"Swap Ammo Box"
+],
+"left": [
+"flat side plates between the barrels stay still while the rest spins"
+]
+},
+"w77_pintleheavymg": {
+"parts": [
+"base",
+"trigger",
+"mag",
+"grips",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Sweeping Fire",
+"Traverse",
+"Swap Ammo Box",
+"Fold Grips",
+"Charge Bolt"
+],
+"left": []
+},
+"w78_tripodgatling": {
+"parts": [
+"base",
+"trigger",
+"spin",
+"crank",
+"case"
+],
+"clips": [
+"Display",
+"Fire",
+"Slow Crank",
+"Sweeping Fire",
+"Take Aim",
+"Free Spin"
+],
+"left": []
+},
+"w79_scrapchaingun": {
+"parts": [
+"trigger",
+"spin",
+"mag",
+"hatch",
+"gear24",
+"gear15",
+"gear11",
+"case"
+],
+"clips": [
+"Display",
+"Fire",
+"Jam and Clear",
+"Open Hatch",
+"Swap Ammo Box",
+"Inspect"
+],
+"left": []
+},
+"w80_supportsquadgun": {
+"parts": [
+"trigger",
+"mag",
+"legs",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Long Burst",
+"Swap Ammo Box",
+"Fold Bipod",
+"Rack Bolt",
+"Carry"
+],
+"left": []
+},
+"w81_bunkerbusterhmg": {
+"parts": [
+"trigger",
+"jacket",
+"grip",
+"mag",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Barrage",
+"Swap Magazine",
+"Rack Bolt",
+"Fold Rear Grip"
+],
+"left": []
+},
+"w82_riotrotary": {
+"parts": [
+"trigger",
+"spin",
+"grip"
+],
+"clips": [
+"Display",
+"Fire",
+"Pulse Shots",
+"Spin Up",
+"Power Cycle",
+"Fold Front Grip"
+],
+"left": [
+"flat vent plates in the front section stay still while the rest spins"
+]
+},
+"w83_alleysmg": {
+"parts": [
+"trigger",
+"mag",
+"drum",
+"stock",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Drum Dump",
+"Swap Drum",
+"Fold Stock",
+"Rack Bolt",
+"One Hand Aim"
+],
+"left": []
+},
+"w84_courierpdw": {
+"parts": [
+"trigger",
+"mag",
+"stock",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Triple Burst",
+"Reload",
+"Extend Stock",
+"Bolt Check"
+],
+"left": []
+},
+"w85_mobdrumsmg": {
+"parts": [
+"trigger",
+"mag",
+"drum",
+"sight",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Rattle and Hose",
+"Swap Drum",
+"Flip Sight",
+"Rack Bolt",
+"Swagger"
+],
+"left": [
+"side cover plate is used as the bolt"
+]
+},
+"w86_ravensuppressedsmg": {
+"parts": [
+"trigger",
+"mag",
+"can",
+"stock",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Quiet Burst",
+"Fit Suppressor",
+"Reload",
+"Fold Stock",
+"Quick Aim"
+],
+"left": []
+},
+"w87_dustersmg": {
+"parts": [
+"trigger",
+"mag",
+"bolt",
+"stock",
+"case"
+],
+"clips": [
+"Display",
+"Fire",
+"Sputter",
+"Rock-In Reload",
+"Fold Stock",
+"Pull the Rod",
+"Knock the Dust Off"
+],
+"left": [
+"no ejection port on the model; cases come out of the side"
+]
+},
+"w88_hawkeyemicrosmg": {
+"parts": [
+"trigger",
+"mag",
+"grip",
+"sight",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Full Auto",
+"Reload",
+"Fold Foregrip",
+"Flip Sight",
+"Rack Bolt"
+],
+"left": []
+},
+"w89_urbancobrapdw": {
+"parts": [
+"trigger",
+"mag",
+"torch",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Spray",
+"Rock-In Reload",
+"Torch Signal",
+"Bolt Check",
+"Inspect"
+],
+"left": []
+},
+"w90_fieldmastertrenchsmg": {
+"parts": [
+"trigger",
+"mag",
+"jacket",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Long Burst",
+"Rock-In Reload",
+"Field Strip",
+"Rack Bolt",
+"Shoulder"
+],
+"left": []
+},
+"w91_sentinelbattlerifle": {
+"parts": [
+"trigger",
+"mag",
+"top",
+"side",
+"sight",
+"case",
+"bolt",
+"charge"
+],
+"clips": [
+"Display",
+"Fire",
+"Double Tap",
+"Reload",
+"Pull the Handle",
+"Dial the Scope",
+"Flip Front Sight"
+],
+"left": []
+},
+"w92_skyfallcarbine": {
+"parts": [
+"trigger",
+"mag",
+"foregrip",
+"stock",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Full Auto",
+"Reload",
+"Fold Stock",
+"Twist Foregrip",
+"Sight Check"
+],
+"left": []
+},
+"w93_tankhunteratlauncher": {
+"parts": [
+"ring",
+"rear",
+"front",
+"loopF",
+"loopR",
+"rocket"
+],
+"clips": [
+"Display",
+"Fire",
+"Load Rocket",
+"Raise Sights",
+"Shoulder"
+],
+"left": [
+"trigger is made of many fragments and is not animated; no rear blast effect (viewer has one flash bone)"
+]
+},
+"w94_pyreflamethrower": {
+"parts": [
+"trigger",
+"flame",
+"pilot",
+"needle",
+"tank"
+],
+"clips": [
+"Display",
+"Fire",
+"Sweep the Room",
+"Pilot Flicker",
+"Swap Tank",
+"Vent Pressure"
+],
+"left": []
+},
+"w96_thumpergrenadelauncher": {
+"parts": [
+"trigger",
+"barrel",
+"sight",
+"shell"
+],
+"clips": [
+"Display",
+"Fire",
+"Load Grenade",
+"Check Breech",
+"Ladder Sight",
+"High Arc Aim"
+],
+"left": []
+},
+"w97_boomstickdmr": {
+"parts": [
+"trigger",
+"mag",
+"top",
+"side",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Three Quick",
+"Steady Shot",
+"Rock-In Reload",
+"Rack Bolt",
+"Dial the Scope"
+],
+"left": []
+},
+"w98_hexpumplauncher": {
+"parts": [
+"trigger",
+"pump",
+"tube",
+"shell"
+],
+"clips": [
+"Display",
+"Fire",
+"Pump Volley",
+"Load Tube",
+"Rack Pump",
+"Boot Up"
+],
+"left": []
+},
+"w99_hunterlongshot": {
+"parts": [
+"trigger",
+"handle",
+"top",
+"side",
+"shell",
+"case",
+"bolt"
+],
+"clips": [
+"Display",
+"Fire",
+"Work the Bolt",
+"Load Rounds",
+"Hold and Fire",
+"Dial the Scope"
+],
+"left": []
+},
+"w100_pioneerlonggun": {
+"parts": [
+"trigger",
+"cock",
+"rod"
+],
+"clips": [
+"Display",
+"Fire",
+"Hang Fire",
+"Ram the Charge",
+"Cock and Release",
+"Inspect"
+],
+"left": [
+"the large hammer drawn on the lock plate is part of the picture; only the top piece moves; ramrod leaves the frame a little at close zoom"
+]
+},
+"v085_dominionbattlecruiser": {
+"parts": [
+"14 turrets (yaw, elevation, recoil)",
+"2 radar dishes",
+"8 landing blocks"
+],
+"clips": [
+"Idle",
+"Battle Stations",
+"Broadside",
+"Bow Salvo",
+"Take Off And Landing",
+"Cruise"
+],
+"left": []
+},
+"v086_arkofhelios": {
+"parts": [
+"bow collector turns and extends",
+"4 dishes",
+"10 cargo ramps with lit bays",
+"6 crates",
+"6 folding feet",
+"telescopic mast"
+],
+"clips": [
+"Idle",
+"Solar Harvest",
+"Cargo Doors",
+"Take Off And Landing",
+"Cruise"
+],
+"left": []
+},
+"v087_hammerheaddreadnought": {
+"parts": [
+"recoiling spinal cannon with beam",
+"10 casemate turrets",
+"4 triple deck turrets",
+"4 bow guns",
+"4 landing pads"
+],
+"clips": [
+"Idle",
+"Spinal Cannon",
+"Broadside Barrage",
+"Deck Guns",
+"Ramming Speed",
+"Take Off And Landing",
+"Cruise"
+],
+"left": []
+},
+"v088_shardcarrier": {
+"parts": [
+"4 launch craft",
+"10 blast shutter slats",
+"2 dishes",
+"6 turrets",
+"4 skids"
+],
+"clips": [
+"Idle",
+"Launch Fighters",
+"Blast Shutters",
+"Point Defence",
+"Take Off And Landing",
+"Cruise"
+],
+"left": []
+},
+"v089_biomechhiveship": {
+"parts": [
+"4 IK legs with smooth knees",
+"soft head",
+"mandibles and talons with soft tips",
+"10 brood cells with turning young",
+"13 spine horns"
+],
+"clips": [
+"Idle",
+"Walk",
+"Feed",
+"Bristle And Roar",
+"Cruise",
+"Bank Turn",
+"Take Off And Landing"
+],
+"left": []
+},
+"v090_spearoforion": {
+"parts": [
+"spear tip opens in two halves, emitter, beam",
+"6 radiator blocks on rails",
+"4 turrets",
+"tail skid"
+],
+"clips": [
+"Idle",
+"Orion Lance",
+"Vent Heat",
+"Deck Guns",
+"Take Off And Landing",
+"Cruise"
+],
+"left": [
+"muzzle burst is orange: needs fxColor blue"
+]
+},
+"v091_titanfortressship": {
+"parts": [
+"19 turrets",
+"5-slat bow gate, lit hall, lander"
+],
+"clips": [
+"Idle",
+"Main Gate",
+"Broadside",
+"Fortress Barrage",
+"Lift Off And Landing",
+"Cruise"
+],
+"left": [
+"hull skin behind the gate was cut out to make the hall"
+]
+},
+"v092_crimsoncorsaircruiser": {
+"parts": [
+"2 tusk jaws",
+"4 spike rows",
+"6 wheels",
+"4 turrets",
+"6 whipping masts"
+],
+"clips": [
+"Idle",
+"Drive",
+"Ram Charge",
+"Gnash And Spikes",
+"Deck Guns",
+"Lift Off And Landing"
+],
+"left": [
+"muzzle:false in viewer.js, so shots show bolts but no burst"
+]
+},
+"v093_aegiscommandship": {
+"parts": [
+"command dome",
+"4 dishes",
+"10 rim gun mounts",
+"4 legs",
+"shield ring"
+],
+"clips": [
+"Idle",
+"Command Scan",
+"Ring Of Fire",
+"Shield Pulse",
+"Take Off And Landing",
+"Cruise"
+],
+"left": []
+},
+"v094_obsidiandagger": {
+"parts": [
+"two-stage folding wings",
+"rudders",
+"6 turrets"
+],
+"clips": [
+"Idle",
+"Cruise",
+"Bank Turn",
+"Boost",
+"Barrel Roll",
+"Wings Fold",
+"Strafing Run"
+],
+"left": [
+"muzzle:false in viewer.js, so shots show bolts but no burst"
+]
+},
+"v095_leviathanfreighter": {
+"parts": [
+"12 sliding containers",
+"4 lift nacelles",
+"7 turrets",
+"3 masts"
+],
+"clips": [
+"Idle",
+"Cargo Shift",
+"Convoy Defence",
+"Lift Off And Landing",
+"Hover (nacelles down)",
+"Cruise"
+],
+"left": [
+"the top container row stays put"
+]
+},
+"v096_crystalcathedral": {
+"parts": [
+"18 crystal clusters",
+"nave heart",
+"2 prow blades",
+"4 legs",
+"beam"
+],
+"clips": [
+"Idle",
+"Crystal Choir",
+"Prism Beam",
+"Crystal Bloom",
+"Take Off And Landing",
+"Cruise"
+],
+"left": []
+},
+"v097_ironcladharbinger": {
+"parts": [
+"4 long recoil guns",
+"4 bow guns",
+"8 turrets",
+"4 sprung feet"
+],
+"clips": [
+"Idle",
+"Long Guns",
+"Bow Battery",
+"Turret Barrage",
+"Take Off And Landing",
+"Cruise"
+],
+"left": [
+"Idle is very quiet; bow doors not opened"
+]
+},
+"v098_solarlancecruiser": {
+"parts": [
+"2 solar wings",
+"4 prongs",
+"sliding lance with beam",
+"2 shoulder guns",
+"4 legs"
+],
+"clips": [
+"Idle",
+"Track The Sun",
+"Solar Lance",
+"Shoulder Guns",
+"Take Off And Landing",
+"Cruise"
+],
+"left": []
+},
+"v099_gargantuasiegeship": {
+"parts": [
+"16 maw blades",
+"furnace eye",
+"collar",
+"8 drum thrusters",
+"9 turrets",
+"2 dishes",
+"4 pads",
+"beam"
+],
+"clips": [
+"Idle",
+"Furnace Blast",
+"Iris Test",
+"Siege Barrage",
+"Take Off And Landing",
+"Cruise"
+],
+"left": []
+},
+"v100_wraithship": {
+"parts": [
+"8 soft crescent blades (3 bones each)",
+"soft head"
+],
+"clips": [
+"Idle",
+"Glide",
+"Wing Beat",
+"Dive",
+"Phantom Shriek",
+"Take Off And Landing"
+],
+"left": []
+},
+"v048_crabskirmisher": {
+"parts": [
+"3-joint soft wings",
+"pincers with wrist, hook and thumb",
+"soft tusks",
+"mandibles and feelers",
+"beam"
+],
+"clips": [
+"Idle",
+"Cruise",
+"Pincer Strike",
+"Threat Display",
+"Perch And Feed",
+"Bank Turn"
+],
+"left": []
+},
+"v049_pylonwasp": {
+"parts": [
+"3 gear legs",
+"canopy",
+"4 recoiling guns",
+"4 scissor wings",
+"2 tail fins"
+],
+"clips": [
+"Idle",
+"Preflight Check",
+"Take Off And Landing",
+"Cruise",
+"Bank Turn",
+"Attack Run",
+"Barrel Roll"
+],
+"left": [
+"muzzle:false in viewer.js, so shots show bolts but no burst"
+]
+},
+"v060_hivedronefighter": {
+"parts": [
+"6 IK legs with knees",
+"wing cases over a new abdomen",
+"4 buzzing wings",
+"mandibles",
+"pupil",
+"eye beam"
+],
+"clips": [
+"Idle",
+"Walk",
+"Scan",
+"Threat Display",
+"Eye Beam",
+"Fly",
+"Take Off And Landing"
+],
+"left": [
+"wings can brush the open cases at the top of a beat; the fast beat trips the loop kink check"
+]
+},
+"v031_falconfline": {
+"parts": [
+"flap.L",
+"flap.R",
+"ail.L",
+"ail.R",
+"elev.L",
+"elev.R",
+"rud.L",
+"rud.R",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N1",
+"wheel.N2",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"wheel.M.L",
+"gear.M.R",
+"wheel.M.R",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi",
+"Take Off And Land",
+"Bank Turn",
+"Barrel Roll",
+"Preflight Check"
+],
+"left": []
+},
+"v032_razorstrike": {
+"parts": [
+"flap.L",
+"flap.R",
+"ail.L",
+"ail.R",
+"rud",
+"canard.L",
+"canard.R",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"wheel.M.L",
+"gear.M.R",
+"wheel.M.R",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi",
+"Take Off And Land",
+"Bank Turn",
+"Point Roll",
+"Preflight Check"
+],
+"left": []
+},
+"v033_nightglidebomber": {
+"parts": [
+"rud.L",
+"rud.R",
+"ail.L",
+"ail.R",
+"elev.L",
+"elev.R",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N1",
+"wheel.N2",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"wheel.M.L1",
+"wheel.M.L2",
+"wheel.M.L3",
+"wheel.M.L4",
+"bogie.M.L",
+"gear.M.R",
+"wheel.M.R1",
+"wheel.M.R2",
+"wheel.M.R3",
+"wheel.M.R4",
+"bogie.M.R",
+"door.Bay.a",
+"door.Bay.b",
+"bay1",
+"bay2",
+"bay3",
+"bay4"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi",
+"Take Off And Land",
+"Night Turn",
+"Bomb Run",
+"Trailing Edge Check"
+],
+"left": []
+},
+"v034_titanheavybomber": {
+"parts": [
+"flap1.L",
+"flap1.R",
+"flap2.L",
+"flap2.R",
+"ail.L",
+"ail.R",
+"elev.L",
+"elev.R",
+"rud",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N1",
+"wheel.N2",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"wheel.M.L1",
+"wheel.M.L2",
+"wheel.M.L3",
+"wheel.M.L4",
+"gear.M.R",
+"wheel.M.R1",
+"wheel.M.R2",
+"wheel.M.R3",
+"wheel.M.R4",
+"door.Bay.a",
+"door.Bay.b",
+"bay1",
+"bay2",
+"bay3",
+"bay4",
+"bay5",
+"bay6",
+"tailgun"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi",
+"Take Off And Land",
+"Wide Turn",
+"Bomb Run",
+"Control Check"
+],
+"left": []
+},
+"v035_hogbackattack": {
+"parts": [
+"flap.L",
+"flap.R",
+"ail.L",
+"ail.R",
+"elev.L",
+"elev.R",
+"rud",
+"gun",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"wheel.M.L",
+"gear.M.R",
+"wheel.M.R",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi",
+"Take Off And Land",
+"Low Level Turn",
+"Gun Run",
+"Preflight Check"
+],
+"left": []
+},
+"v036_skylancevtol": {
+"parts": [
+"flap.L",
+"flap.R",
+"ail.L",
+"ail.R",
+"elev.L",
+"elev.R",
+"rud.L",
+"rud.R",
+"fan",
+"jetF.L",
+"jetA.L",
+"jetF.R",
+"jetA.R",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"wheel.M.L",
+"gear.M.R",
+"wheel.M.R",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi",
+"Vertical Take Off",
+"Hover",
+"Bank Turn",
+"Lift System Check"
+],
+"left": []
+},
+"v037_phantomwraith": {
+"parts": [
+"flap.L",
+"flap.R",
+"ail.L",
+"ail.R",
+"rud.L",
+"rud.R",
+"stab.L",
+"stab.R",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N1",
+"wheel.N2",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"wheel.M.L",
+"gear.M.R",
+"wheel.M.R",
+"door.Bay.a",
+"door.Bay.b",
+"bay1",
+"bay2",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi",
+"Take Off And Land",
+"Combat Turn",
+"Aileron Roll",
+"Weapons Bay",
+"Preflight Check"
+],
+"left": []
+},
+"v038_mirageinterceptor": {
+"parts": [
+"flap.L",
+"flap.R",
+"ail.L",
+"ail.R",
+"rud",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"wheel.M.L",
+"gear.M.R",
+"wheel.M.R",
+"brake.L",
+"brake.R",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi",
+"Take Off And Land",
+"Zoom Climb",
+"Fast Turn",
+"Preflight Check"
+],
+"left": []
+},
+"v039_stormcrownaval": {
+"parts": [
+"fold.L",
+"fold.R",
+"flap.L",
+"flap.R",
+"ail.L",
+"ail.R",
+"rud.L",
+"rud.R",
+"stab.L",
+"stab.R",
+"hook",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N1",
+"wheel.N2",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"wheel.M.L",
+"gear.M.R",
+"wheel.M.R",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi Wings Folded",
+"Wing Fold",
+"Catapult Launch",
+"Arrested Landing",
+"Bank Turn",
+"Preflight Check"
+],
+"left": []
+},
+"v040_warhawktwinboom": {
+"parts": [
+"flap1.L",
+"flap1.R",
+"flap2.L",
+"flap2.R",
+"ail.L",
+"ail.R",
+"elev.L",
+"elev.R",
+"rud.L",
+"rud.R",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N1",
+"wheel.N2",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"wheel.M.L",
+"gear.M.R",
+"wheel.M.R",
+"canopy",
+"fan.L",
+"fan.R"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi",
+"Take Off And Land",
+"Lazy Turn",
+"Wing Over",
+"Preflight Check"
+],
+"left": []
+},
+"v041_silverarrow": {
+"parts": [
+"flap.L",
+"flap.R",
+"ail.L",
+"ail.R",
+"elev.L",
+"elev.R",
+"rud",
+"fan",
+"brake.L",
+"brake.R",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"steer.M.L",
+"wheel.M.L",
+"gear.M.R",
+"steer.M.R",
+"wheel.M.R",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi Canopy Open",
+"Take Off And Land",
+"Bank Turn",
+"Victory Roll",
+"Air Brakes",
+"Preflight Check"
+],
+"left": []
+},
+"v043_cobragunshipjet": {
+"parts": [
+"flap.L",
+"flap.R",
+"ail.L",
+"ail.R",
+"elev.L",
+"elev.R",
+"rud",
+"mount",
+"barrels",
+"fan.L",
+"fan.R",
+"tank.L",
+"rocket.L",
+"tank.R",
+"rocket.R",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Hunting Turn",
+"Strafing Run",
+"Drop Tanks",
+"Control Check"
+],
+"left": []
+},
+"v042_vanguardtiltrotor": {
+"parts": [
+"flap.L",
+"flap.R",
+"ail.L",
+"ail.R",
+"elev.L",
+"elev.R",
+"rud.L",
+"rud.R",
+"nacelle.L",
+"rotor.L",
+"nacelle.R",
+"rotor.R",
+"ramp",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N1",
+"wheel.N2",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"wheel.M.L1",
+"wheel.M.L2",
+"gear.M.R",
+"wheel.M.R1",
+"wheel.M.R2"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi",
+"Vertical Take Off",
+"Conversion",
+"Forward Flight",
+"Cargo Ramp",
+"Control Check"
+],
+"left": []
+},
+"v044_aurorahypersonic": {
+"parts": [
+"flap.L",
+"flap.R",
+"ail.L",
+"ail.R",
+"stab.L",
+"stab.R",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N1",
+"wheel.N2",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"wheel.M.L1",
+"wheel.M.L2",
+"gear.M.R",
+"wheel.M.R1",
+"wheel.M.R2",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi",
+"Take Off And Land",
+"Hypersonic Dash",
+"High Speed Turn",
+"Preflight Check"
+],
+"left": []
+},
+"v045_wasplightstrike": {
+"parts": [
+"flap.L",
+"flap.R",
+"ail.L",
+"ail.R",
+"elev.L",
+"elev.R",
+"rud",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"wheel.M.L",
+"gear.M.R",
+"wheel.M.R",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi",
+"Touch And Go",
+"Bank Turn",
+"Inside Loop",
+"Student Check"
+],
+"left": []
+},
+"v046_starling": {
+"parts": [
+"flap.L",
+"flap.R",
+"ail.L",
+"ail.R",
+"fin.L",
+"fin.R",
+"gear.N",
+"gear.M.L",
+"gear.M.R",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Lift Off And Land",
+"Swoop",
+"Barrel Roll",
+"Boost",
+"Cockpit Check"
+],
+"left": []
+},
+"v047_voidneedle": {
+"parts": [
+"rud",
+"fin.L",
+"fin.R",
+"gear.N",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Lift Off And Land",
+"Drift",
+"Drill",
+"Needle Dash",
+"Cockpit Open"
+],
+"left": []
+},
+"v055_deltashrike": {
+"parts": [
+"flap.L",
+"flap.R",
+"ail.L",
+"ail.R",
+"rud",
+"door.N.a",
+"door.N.b",
+"gear.N",
+"steer.N",
+"wheel.N",
+"door.M.L.a",
+"door.M.L.b",
+"door.M.R.a",
+"door.M.R.b",
+"gear.M.L",
+"wheel.M.L",
+"gear.M.R",
+"wheel.M.R",
+"canopy",
+"tip.L",
+"tip.R"
+],
+"clips": [
+"Display",
+"Idle",
+"Taxi",
+"Take Off And Land",
+"Stoop And Turn",
+"Wing Beat",
+"Strike",
+"Preflight Check"
+],
+"left": []
+},
+"v050_marauderbrute": {
+"parts": [
+"drive.L",
+"pod.L",
+"drive.R",
+"pod.R",
+"cannon",
+"barrel",
+"gear.F.L",
+"gear.F.R",
+"gear.A.L",
+"gear.A.R",
+"hatch"
+],
+"clips": [
+"Display",
+"Idle",
+"Heavy Lift",
+"Lumbering Turn",
+"Chin Cannon",
+"Afterburner",
+"Systems Check"
+],
+"left": [
+"cockpit panes stay shut (they are set in the hull plating)"
+]
+},
+"v052_crystaldart": {
+"parts": [
+"horn",
+"quill.L",
+"quill.R",
+"wingF.L",
+"wingF.R",
+"wingA.L",
+"wingA.R",
+"legF.L",
+"legF.R",
+"legA.L",
+"legA.R",
+"core.L",
+"core.R",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Bloom",
+"Crystal Dash",
+"Glide Turn",
+"Pirouette"
+],
+"left": []
+},
+"v054_scoutpebble": {
+"parts": [
+"dome",
+"potR1.R",
+"potR1.L",
+"potR2.L",
+"potR2.R",
+"potR3.R",
+"potR3.L",
+"potR4.L",
+"potR4.R",
+"potB1.L",
+"potB1.R",
+"potB2.L",
+"potB2.R",
+"potB3.L",
+"potB3.R",
+"potB4.L",
+"potB4.R",
+"nozzle",
+"gear.F.L",
+"gear.F.R",
+"gear.A.L",
+"gear.A.R",
+"hatch.L",
+"hatch.R",
+"whip"
+],
+"clips": [
+"Display",
+"Idle",
+"Pop Up And Settle",
+"Bobbing Hover",
+"Tumble",
+"Scoot",
+"Look Around"
+],
+"left": []
+},
+"v053_bomberhammer": {
+"parts": [
+"ail.L",
+"ail.R",
+"gear.F.L",
+"gear.F.R",
+"gear.A.L",
+"gear.A.R",
+"jaw",
+"gun1",
+"gun2",
+"gun3",
+"bomb1",
+"bomb2",
+"bomb3",
+"bomb4",
+"flank1.L",
+"flank1.R",
+"flank2.L",
+"flank2.R",
+"flank3.L",
+"flank3.R",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Lift Off And Land",
+"Carpet Run",
+"Jaw Guns",
+"Broad Turn",
+"Canopy And Jaw"
+],
+"left": []
+},
+"v056_twinhullcobra": {
+"parts": [
+"hull.L",
+"hull.R",
+"gear.F.L",
+"gear.F.R",
+"gear.A.L",
+"gear.A.R",
+"turret",
+"gun.L",
+"gun.R",
+"vane",
+"hatch"
+],
+"clips": [
+"Display",
+"Idle",
+"Lift Off And Land",
+"Hull Spread",
+"Scissor Turn",
+"Twin Guns",
+"Six Engine Burn",
+"Hatch And Sensors"
+],
+"left": [
+"cockpit panes are set in the hull and stay shut; a dorsal hatch opens instead"
+]
+},
+"v057_gravitylancer": {
+"parts": [
+"ring",
+"axle",
+"iris",
+"vanes",
+"wing.L",
+"wing.R",
+"gear.F.L",
+"gear.F.R",
+"gear.A.L",
+"gear.A.R",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Gravity Lift",
+"Lance Charge",
+"Lance Turn",
+"Weightless",
+"Canopy And Ring Test"
+],
+"left": []
+},
+"v058_ghostraptor": {
+"parts": [
+"elevA.L",
+"elevA.R",
+"elevB.L",
+"elevB.R",
+"elevC.L",
+"elevC.R",
+"feather1.L",
+"feather1.R",
+"feather2.L",
+"feather2.R",
+"feather3.L",
+"feather3.R",
+"gear.F.L",
+"gear.F.R",
+"gear.A.L",
+"gear.A.R",
+"door.Bay.a",
+"door.Bay.b",
+"bay1",
+"bay2",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Silent Lift",
+"Ghost Turn",
+"Go Dark",
+"Bay Open",
+"Surface Check"
+],
+"left": []
+},
+"v059_saberwing": {
+"parts": [
+"ail.L",
+"ail.R",
+"rud.L",
+"rud.R",
+"wing.L",
+"gun.L",
+"wing.R",
+"gun.R",
+"gear.N",
+"gear.M.L",
+"gear.M.R",
+"canopy"
+],
+"clips": [
+"Display",
+"Idle",
+"Lift Off And Land",
+"Slashing Turn",
+"Sabre Strike",
+"Wing Guns",
+"Barrel Roll",
+"Wing And Cockpit Check"
+],
+"left": []
+},
+"v001_ironwarden": {
+"parts": [
+"track1.L",
+"track1.R",
+"track2.L",
+"track2.R",
+"track3.L",
+"track3.R",
+"track4.L",
+"track4.R",
+"track5.L",
+"track5.R",
+"track6.L",
+"track6.R",
+"track7.L",
+"track7.R",
+"track8.L",
+"track8.R",
+"road1.L",
+"road1.R",
+"road2.L",
+"road2.R",
+"road3.L",
+"road3.R",
+"road4.L",
+"road4.R",
+"road5.L",
+"road5.R",
+"road6.L",
+"road6.R",
+"road7.L",
+"road7.R",
+"idler.L",
+"idler.R",
+"sprocket.L",
+"sprocket.R",
+"hull",
+"turret",
+"gun",
+"barrel",
+"mount",
+"mg",
+"hatch",
+"aerial.L",
+"aerial.R"
+],
+"clips": [
+"Display",
+"Idle",
+"Advance",
+"Neutral Turn",
+"Turret Sweep",
+"Fire Main Gun",
+"Roof Gun",
+"Crew Hatch"
+],
+"left": []
+},
+"v002_ridgeback": {
+"parts": [
+"track1.L",
+"track1.R",
+"track2.L",
+"track2.R",
+"track3.L",
+"track3.R",
+"track4.L",
+"track4.R",
+"track5.L",
+"track5.R",
+"track6.L",
+"track6.R",
+"track7.L",
+"track7.R",
+"track8.L",
+"track8.R",
+"road1.L",
+"road1.R",
+"road2.L",
+"road2.R",
+"road3.L",
+"road3.R",
+"road4.L",
+"road4.R",
+"road5.L",
+"road5.R",
+"road6.L",
+"road6.R",
+"road7.L",
+"road7.R",
+"idler.L",
+"idler.R",
+"sprocket.L",
+"sprocket.R",
+"hull",
+"turret",
+"gun",
+"barrel",
+"station",
+"mg",
+"hatch1",
+"hatch2",
+"aerial.L",
+"aerial.R"
+],
+"clips": [
+"Display",
+"Idle",
+"Rough Ground",
+"Lunge And Back Off",
+"Turret And Station",
+"Heavy Shot",
+"Remote Gun",
+"Hatches"
+],
+"left": []
+},
+"v003_steelhound": {
+"parts": [
+"track1.L",
+"track1.R",
+"track2.L",
+"track2.R",
+"track3.L",
+"track3.R",
+"track4.L",
+"track4.R",
+"track5.L",
+"track5.R",
+"track6.L",
+"track6.R",
+"track7.L",
+"track7.R",
+"track8.L",
+"track8.R",
+"road1.L",
+"road1.R",
+"road2.L",
+"road2.R",
+"road3.L",
+"road3.R",
+"road4.L",
+"road4.R",
+"road5.L",
+"road5.R",
+"road6.L",
+"road6.R",
+"road7.L",
+"road7.R",
+"idler.L",
+"idler.R",
+"sprocket.L",
+"sprocket.R",
+"roller.L",
+"roller.R",
+"hull",
+"turret",
+"gun",
+"barrel",
+"mg",
+"hatch",
+"aerial",
+"pipe.L",
+"pipe.R"
+],
+"clips": [
+"Display",
+"Idle",
+"March",
+"Reverse",
+"Hand Crank Traverse",
+"Fire",
+"Roof Gun",
+"Loader Hatch"
+],
+"left": []
+},
+"v068_riverraider": {
+"parts": [
+"mount",
+"gun",
+"barrel",
+"pod.L",
+"prop.L",
+"pod.R",
+"prop.R",
+"lamp.L",
+"lamp.R",
+"hatch",
+"whip1",
+"whip2"
+],
+"clips": [
+"Display",
+"Idle",
+"Planing Run",
+"River Bends",
+"Bow Gun",
+"Crash Stop",
+"Night Patrol"
+],
+"left": []
+},
+"v070_tugmaster": {
+"parts": [
+"radar",
+"drum.L",
+"drum.R",
+"motor",
+"hook",
+"windlass",
+"drive.L",
+"prop.L",
+"drive.R",
+"prop.R",
+"lamp.L",
+"lamp.R",
+"stack.L",
+"stack.R",
+"tyre1.L",
+"tyre1.R",
+"tyre2.L",
+"tyre2.R",
+"tyre3.L",
+"tyre3.R",
+"whip1",
+"whip2"
+],
+"clips": [
+"Display",
+"Idle",
+"Slow Ahead",
+"Spin On The Spot",
+"Hard Push",
+"Towing Winch",
+"Head Sea"
+],
+"left": []
+},
+"v062_harborguard": {
+"parts": [
+"mount",
+"gun",
+"barrel",
+"radar",
+"lamp.L",
+"lamp.R",
+"jet.L",
+"jet.R",
+"fender1.L",
+"fender1.R",
+"fender2.L",
+"fender2.R",
+"door.L",
+"door.R",
+"whip1",
+"whip2",
+"hatch"
+],
+"clips": [
+"Display",
+"Idle",
+"Cruise",
+"Hard Turns",
+"Deck Gun",
+"Searchlight Sweep",
+"Boarding Doors"
+],
+"left": []
+},
+"v017_thunderhawk": {
+"parts": [
+"hubF.L",
+"wheelF.L",
+"hubF.R",
+"wheelF.R",
+"hubR.L",
+"wheelR.L",
+"hubR.R",
+"wheelR.R",
+"hull",
+"door.L",
+"door.R",
+"bonnet",
+"boot",
+"steering",
+"wiper1",
+"wiper2",
+"aerial"
+],
+"clips": [
+"Display",
+"Idle",
+"Start Up",
+"Cruise",
+"Slalom",
+"Burnout",
+"Donut",
+"Open Up"
+],
+"left": []
+},
+"v026_mammothvan": {
+"parts": [
+"hubF.L",
+"wheelF.L",
+"hubF.R",
+"wheelF.R",
+"hubR.L",
+"wheelR.L",
+"hubR.R",
+"wheelR.R",
+"hull",
+"side",
+"rear.L",
+"rear.R",
+"can1",
+"can2",
+"crate",
+"spare",
+"wiper1",
+"wiper2",
+"steering"
+],
+"clips": [
+"Display",
+"Idle",
+"Rainy Drive",
+"Swerve",
+"Rough Track",
+"Side Door",
+"Rear Doors"
+],
+"left": []
+}
+}

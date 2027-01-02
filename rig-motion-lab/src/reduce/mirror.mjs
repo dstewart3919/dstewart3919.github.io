@@ -1,0 +1,24 @@
+// Left and right the same: a mesh that is its own mirror image is reduced on one side only and the result is mirrored, so both sides keep matching (and it takes
+// half the time). Only for meshes that really are mirrored, triangle by triangle, with a clean line of corners on the middle plane.
+export function half(P, size) {
+  const { V, I0: I, X, S, groups } = P, n = V.length / 3, m = I.length / 3, q = size * 2e-5; if (m < 400) return null;
+  for (const ax of [0, 2]) {
+    let lo = 1e30, hi = -1e30; for (const i of I) { const x = V[i * 3 + ax]; if (x < lo) lo = x; if (x > hi) hi = x; } const c = Math.abs(lo + hi) < size * 1e-3 ? 0 : (lo + hi) / 2, on = i => Math.abs(V[i * 3 + ax] - c) <= q, side = i => on(i) ? 0 : V[i * 3 + ax] > c ? 1 : -1;
+    // places by a coarse grid; a place on a cell's edge is looked for in the cells next to it
+    const cell = q * 4, at = new Map(), pl = new Int32Array(n).fill(-1), rep = [], key = (a, b, d) => a + ',' + b + ',' + d, find = (x, y, z) => { const a = Math.floor(x / cell), b = Math.floor(y / cell), d = Math.floor(z / cell); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) for (const p of at.get(key(a + i, b + j, d + k)) || []) if (Math.abs(rep[p][0] - x) < q && Math.abs(rep[p][1] - y) < q && Math.abs(rep[p][2] - z) < q) return p; return -1; };
+    const used = new Set(I); let ok = true; for (const i of used) { const x = V[i * 3], y = V[i * 3 + 1], z = V[i * 3 + 2]; let p = find(x, y, z); if (p < 0) { p = rep.length; rep.push([x, y, z]); const k = key(Math.floor(x / cell), Math.floor(y / cell), Math.floor(z / cell)); at.has(k) ? at.get(k).push(p) : at.set(k, [p]); } pl[i] = p; }
+    const mir = new Int32Array(rep.length); let lost = 0; rep.forEach((r, p) => { const s = [...r]; s[ax] = 2 * c - s[ax]; mir[p] = find(...s); if (mir[p] < 0) lost++; }); if (lost) continue;
+    const T = new Map(), id = (a, b, d) => { while (a > b || a > d) [a, b, d] = [b, d, a]; return a + ',' + b + ',' + d; }, H = [], O = []; for (let t = 0; t < m && ok; t++) { const s = [side(I[t * 3]), side(I[t * 3 + 1]), side(I[t * 3 + 2])]; if (s.includes(1) && s.includes(-1) || !s.some(Boolean)) { ok = false; break; } if (s.includes(1)) H.push(t); else { const k = id(pl[I[t * 3]], pl[I[t * 3 + 1]], pl[I[t * 3 + 2]]); if (T.has(k)) ok = false; T.set(k, t); } }
+    if (!ok || H.length * 2 !== m) continue; const N = groups.find(g => g.name === 'NORMAL'), alike = (a, b) => { for (let k = 0; k < S; k++) if (Math.abs(X[a * S + k] - X[b * S + k]) > (N && k >= N.at && k < N.at + 3 ? .03 : 2e-3 * (1 + Math.abs(X[a * S + k])))) return false; return true; }, pair = new Int32Array(n).fill(-1); // corner by corner: the mirrored triangle runs the other way round
+    for (const t of H) { const a = I[t * 3], b = I[t * 3 + 1], d = I[t * 3 + 2], o = T.get(id(mir[pl[a]], mir[pl[d]], mir[pl[b]])); if (o === undefined) { ok = false; break; } for (const x of [a, b, d]) { const w = mir[pl[x]]; let y = -1; for (let k = 0; k < 3; k++) if (pl[I[o * 3 + k]] === w) y = I[o * 3 + k]; if (y < 0 || pair[x] >= 0 && pair[x] !== y && !alike(pair[x], y)) ok = false; if (pair[x] < 0) pair[x] = y; } if (!ok) break; } if (!ok) continue;
+    const J = new Uint32Array(H.length * 3); H.forEach((t, k) => { J[k * 3] = I[t * 3]; J[k * 3 + 1] = I[t * 3 + 1]; J[k * 3 + 2] = I[t * 3 + 2]; }); const mid = new Uint8Array(n); for (const i of J) if (on(i)) mid[i] = 1;
+    return { I: J, plane: { ax, c, mid }, whole(r) {        // the other side of a result
+      const K = r.I, out = new Uint32Array(K.length * 2); out.set(K); for (let t = 0; t < K.length; t += 3) { out[K.length + t] = pair[K[t]]; out[K.length + t + 1] = pair[K[t + 2]]; out[K.length + t + 2] = pair[K[t + 1]]; } if (!r.moved) return { ...r, I: out };
+      const M = r.moved, k = M.id.length, id2 = [], A = [], B = [], F = [], W = []; const seen = new Set(M.id);
+      for (let i = 0; i < k; i++) { const y = pair[M.id[i]]; if (seen.has(y)) continue; id2.push(y); const v = [M.V[i * 3], M.V[i * 3 + 1], M.V[i * 3 + 2]]; v[ax] = 2 * c - v[ax]; A.push(...v); const f = [0, 1, 2].map(j => M.from[i * 3 + j]), own = f.some(x => pair[x] < 0), g = own ? [y, y, y] : f.map(x => pair[x]), w = own ? [1, 0, 0] : [0, 1, 2].map(j => M.w[i * 3 + j]), f0 = own ? [M.id[i], M.id[i], M.id[i]] : f; F.push(...g); W.push(...w);
+        for (let s = 0; s < S; s++) { let x = M.X[i * S + s]; for (let j = 0; j < 3; j++) x += w[j] * (X[g[j] * S + s] - X[f0[j] * S + s]); if (N && s >= N.at && s < N.at + 3) x = M.X[i * S + s] * (s - N.at === ax ? -1 : 1); B.push(x); } }
+      const cat = (C, a, b) => { const o = new C(a.length + b.length); o.set(a); o.set(b, a.length); return o; }; return { ...r, I: out, moved: { id: cat(Uint32Array, M.id, id2), V: cat(Float32Array, M.V, A), X: cat(Float32Array, M.X, B), from: cat(Uint32Array, M.from, F), w: cat(Float32Array, M.w, W) } };
+    } };
+  }
+  return null;
+}

@@ -9,12 +9,43 @@ This repo is the Lab's own home. The live copy is served from the `rig-motion-la
 ## Files
 - `index.html`: layout, styles and all shaders.
 - `viewer.js`: renderer, glTF/GLB loader, GPU skinning (bone matrices in a texture), clip player, scenes, scene rocks and the model list.
+- `lab-anim.js`: how clips are played: smooth changes, pace, a clip on top of another, springs, look-at, pistons and twist bones (see `src/motion/README.md`).
+- `lab-arms.js`: library guns and swords in a character's hands, blade trails, the Gun and Sword lists.
+- `lab-fight.js`: the Fight mode: training post, contact, attack buttons.
+- `lab-move.js`, `lab-move-data.js`: Steer mode: motion matching, climbing, vaulting and falls from Character Movement Systems, with its motion capture (made by `src/motion/movement/bundle.py`).
 - `lab-app.js`, `lab-gen.js`, `lab-mesh.js`, `lab-rig.js`, `lab-motion.js`: the Generate, Rig and Motion workspaces (see `src/LAB-ARCHITECTURE.md`).
 - `deck.js`: flight-deck floor maps.
 - One `.js` file per model. Each holds a GLB, zlib-compressed and base64-encoded, loaded when the model is first picked.
 
+## Cabins from the VIG system
+
+`src/motion/` carries the test figure's clips to every upright human and robot (soldiers, zombies, mechs): knees always to the front, feet that stay where they stand, a style per kind of body, and checks. New two-legged model: `python3 src/motion/cast.py --as mech <id>`. See `src/motion/README.md`.
+
+`src/vig/` builds a car's interior with the `vig-system` generator, inside the space measured under that car's own canopy, and fits it in place of the old one. The silver supercar was the first; the six tanks, both Apaches and three armed boats have one too (`src/vig/crew.py`), with a clip that opens them up. `src/vehicle/armour.py` gives the sheet-built hulls clean armour or marine paint. Steps and settings: `src/vig/VIG.md`.
+
+## Wheels from the wheel generators
+
+The cars, the van and the light cycle wear wheels made by the two generators `wheel-gen-system-opus` and `wheel-gen-system-fable`, at real tyre sizes.
+
+- `src/wheels/wheels.json`: one entry a wheel: which generator (`by`) and its own settings (`set`), so a build tried in the generator's page can be copied over.
+- `src/wheels/gen.cjs <out> [name]`: runs the generator's code in a headless browser, keeps rim, tyre, disc and caliper, and thins about 120,000 triangles to about 14,000. The tread stays as height, normal and colour maps. Needs both repos cloned beside this one, playwright, and three 0.160 and 0.170 (`THREE_DIR`).
+- `src/wheels/fit.py <out> [id] [--out dir]`: takes the old wheels off and puts the new ones on: rim, tyre and disc on the wheel's bone, the caliper on the hub bone. The tyre size must land within 3 % of the vehicle's wheel, and the rest is scaled so that it stands on the ground.
+- Then `node src/reduce/finish.mjs <id>.js`.
+- The silver supercar then gets its rear end and headlamps from `python3 src/vehicle/supercar_ends.py` (it starts from the car as `fit.py` left it, commit 6426199), and is finished again.
+
+| Vehicle | Generator | Front | Rear |
+|---|---|---|---|
+| hypercar | Opus | 305/35 R20 | 345/30 R20 |
+| supercar | Fable | 275/35 R19 | 335/30 R20 |
+| tl050 silver supercar | Fable | 305/30 R21 | 355/25 R21 |
+| v017 Thunderhawk | Opus | 265/55 R20 | 265/55 R20 |
+| v026 Mammoth Van | Opus | 215/65 R16 | 215/65 R16 (drums) |
+| tl017 light cycle | Opus | 370/25 R17, hubless | the same |
+
 ## Models
 Dinosaurs (Tyrannosaurus rex, Stegosaurus), Megalodon, hangar mech, starfighter, armoured trooper, walker, hover car, prototype hypercar, silver supercar, battle tank, six hand props (arming sword, winged rune sword, crystal staff, druid staff, energy rifle, energy sword), a hawk, an uncrewed patrol boat, an armoured patrol boat, the Carapace raider (a biomechanical crescent-wing ship), four sci-fi weapons from four-view sheets (Bio pistol, Magenta cannon, Spine rifle, Claw rifle) and a 30-piece rock set.
+
+Walks in character (zombies, soldiers, test bot): cut from 100STYLE by Ian Mason, CC BY 4.0, https://www.ianxmason.com/100style/, carried over to each body.
 
 Test figure: the X Bot from FX Lab's Cocoon effect, with its built-in clips, the Cocoon dance clips and a hand-keyed Jump. X Bot and its clips are Adobe Mixamo assets (by way of the three.js examples), so Mixamo's terms apply to them, not this repo's licence: they are here to view in the Lab, not to download and reuse on their own.
 

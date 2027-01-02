@@ -1,0 +1,24 @@
+from _heroes_guns import *
+m = Anim('hawk')
+# legs fold away under the tail: a hip, an ankle and the front toes each side
+for s, x, lg, ft in (('L', 1, [153], [157, 158, 159, 164, 165, 166, 167]), ('R', -1, [152], [154, 155, 156, 160, 161, 162, 163])):
+    m.bone('leg.' + s, 'body', [.021 * x, 1.074, -.058]); m.bone('foot.' + s, 'leg.' + s, [.021 * x, 1.054, -.118]); m.rig(m.sel(parts=lg), 'leg.' + s); m.rig(m.sel(parts=ft), 'foot.' + s)
+b = Body(m, {}, hips='body', base=('Soar', 0)); W2 = 2 * np.pi
+def wings(up, fold=None, twist=None, lagt=.05, asym=None):
+    """up: whole-wing stroke in degrees (n x 1); the elbow and the hand follow later and bend more."""
+    f = fold or Z1; tw = twist or Z1; o = {}
+    for s, x in (('L', 1), ('R', -1)):
+        a = (lambda t, x=x: x * asym(t)) if asym else Z1
+        o['arm.' + s] = dict(rot=lambda t, x=x, a=a: H(tw(t), x * 24 * f(t), x * (up(t) + a(t)))); o['fore.' + s] = dict(rot=lambda t, x=x: H(.4 * tw(P(t) - lagt), -x * 44 * f(t), x * .45 * (up(P(t) - lagt) - 6 * f(t)))); o['hand.' + s] = dict(rot=lambda t, x=x: H(.6 * tw(P(t) - 1.8 * lagt), x * 52 * f(t), x * .62 * up(P(t) - 2 * lagt)))
+    return o
+legs = lambda f, g=None: {**{'leg.' + s: dict(rot=lambda t: -f(t) * X) for s in 'LR'}, **{'foot.' + s: dict(rot=lambda t: (g or Z1)(t) * X) for s in 'LR'}}
+# hover: hangs in the wind; quick shallow beats in bursts, the tail fans down, the head stays nailed to one spot
+D = 4.0; T = .25; amp = lambda t: 21 + 9 * wave(t, 4, 1, .1); bt = lambda t: amp(t) * _c(np.sin(W2 * P(t) / T)) + 4; bob = lambda t: _c(-np.cos(W2 * P(t) / T)); dr = lambda t: wave(t, 4)
+b.clip('Hover', D, mix(wings(bt, lambda t: .22 + .10 * _c(np.cos(W2 * P(t) / T)), lambda t: -9 + 9 * _c(np.cos(W2 * P(t) / T)), .025), {'body': dict(rot=lambda t: H(-27 + 1.0 * bob(t) + 2 * dr(P(t) + .4), 2 * wave(t, 4, 1, .3), 3 * dr(t)), move=lambda t: H(.012 * dr(t), .006 * bob(t) + .012 * wave(t, 2), .008 * wave(t, 4, 1, .25))), 'head': dict(rot=lambda t: H(38 - 1.0 * bob(t) - 2 * dr(P(t) + .4), -2 * wave(t, 4, 1, .3), -3 * dr(t))), 'tail': dict(rot=lambda t: H(-17 + 3 * bob(P(t) - .04) + 4 * wave(t, 2, 1, .2), 5 * wave(t, 4, 1, .1), 6 * dr(P(t) + .3)))}, legs(lambda t: 26 + 2 * bob(P(t) - .03))), loop=True, speed=0.)
+# strike: rears back out of the glide, legs swing forward with open claws, wings high; grabs, then beats its way up again
+D = 4.0; ap = lambda t: sm([(0, 0), (.55, 1), (.95, .4), (1.3, 0), (4, 0)], t); rear = lambda t: sm([(0, 0), (.75, 0), (1.35, 1), (1.62, 1.04), (2.0, .55), (3.0, .3), (3.7, 0), (4, 0)], t); sn = lambda t: sm([(0, 0), (.85, 0), (1.35, 1), (1.9, .95), (2.6, .55), (3.5, 0), (4, 0)], t); gr = lambda t: sm([(0, 0), (1.0, -1), (1.5, -1.1), (1.58, 1), (2.4, .9), (3.4, 0), (4, 0)], t); be = lambda t: _c(np.sin(W2 * (P(t) - 1.62) / .42)) * pulse(t, 1.62, 3.72, .1, .5)
+b.clip('Strike', D, mix(wings(lambda t: 34 * _c(np.exp(-((P(t) - 1.4) / .26) ** 2)) - 6 * ap(t) - 44 * be(t), lambda t: .62 * ap(t) + .25 * rear(t) - .12 * be(P(t) - .06), lambda t: -20 * rear(t) + 8 * be(P(t) - .1), .05), {'body': dict(rot=lambda t: H(16 * ap(t) - 46 * rear(t) + 3 * be(P(t) - .1), Z1(t), Z1(t)), move=lambda t: H(Z1(t), -.13 * sm([(0, 0), (.5, .15), (1.45, 1), (1.7, 1), (2.6, .35), (3.4, 0), (4, 0)], t) + .013 * be(P(t) - .1), .05 * ap(t) + .06 * bump(t, 1.1, .8) - .05 * rear(t))), 'head': dict(rot=lambda t: H(-10 * ap(t) + 48 * rear(t) + 8 * bump(t, 1.4, .5), Z1(t), Z1(t))), 'tail': dict(rot=lambda t: H(-24 * rear(P(t) - .06) - 3 * be(P(t) - .16), Z1(t), 5 * ap(t)))}, legs(lambda t: 92 * sn(t), lambda t: -22 * gr(t) * (gr(t) < 0) + 30 * np.maximum(gr(t), 0))), loop=False, sound='whoosh', soundAt=1.0)
+# search: a slow circle on stiff wings, the head works the ground below, fingers of the wing feel the air
+D = 8.0; lk = lambda t: keys([(0, O3), (.9, O3), (1.1, (24, 22, 0), 'snap'), (2.5, (26, 24, 0)), (2.75, (30, -14, 0), 'snap'), (4.4, (28, -12, 0)), (4.65, (18, -34, 0), 'snap'), (6.2, (20, -32, 0)), (6.5, O3, 'snap'), (8, O3)], P(t)); q = lambda t: noise(t, D, 1, 8, 9)
+b.clip('Search', D, mix(wings(lambda t: 3 * wave(t, 8, 1, .1) + 1.6 * q(t), lambda t: .05 + .04 * wave(t, 4), lambda t: 2 * q(P(t) + .2), .12, asym=lambda t: 2.2 * noise(t, D, 1, 3, 7)), {'body': dict(rot=lambda t: H(1.2 * wave(t, 4), 5 * wave(t, 8, 1, .15), 11 * wave(t, 8) + q(t)), move=lambda t: H(.02 * wave(t, 8), .014 * wave(t, 4, 1, .1), Z1(t))), 'head': dict(rot=lambda t: lk(t) - H(Z1(t), Z1(t), 9 * wave(t, 8))), 'tail': dict(rot=lambda t: H(2 * wave(t, 4, 1, .2), 6 * wave(t, 8, 1, .3), -14 * wave(t, 8, 1, .06) + 3 * q(P(t) - .2)))}, legs(lambda t: 3 + 2 * wave(t, 4))), loop=True, speed=0.)
+m.order('Soar', 'Flap', 'Search', 'Hover', 'Bank Turn', 'Strike', 'Stoop'); m.check(); m.save(); report('hawk', ['leg.L/.R and foot.L/.R', 'three-part wings, tail, head'], ['Search', 'Hover', 'Strike', 'kept: Soar, Flap, Bank Turn, Stoop'])

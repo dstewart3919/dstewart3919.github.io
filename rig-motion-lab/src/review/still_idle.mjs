@@ -1,0 +1,42 @@
+// Ships are machines: in Idle nothing of the hull bends, sways or swells. node src/review/still_idle.mjs <id.js> [...] [--nozzles out.json]
+// Keeps what a machine does while it waits: full turns (fans, rings, wheels), turrets and docks that sweep more than 25 degrees, craft that fly by. Everything else holds its middle pose;
+// the whole ship keeps a quarter of its drift. The clip's light curve becomes steady. Only the Idle clip is written (new tracks at the end of the file); shapes and packing stay as they are.
+// --nozzles: engine places for fx.json, from lit faces that look back.
+import fs from 'fs'; import path from 'path'; import { readLab, writeLab } from '../reduce/finish.mjs'; import { Glb, world, posed, sound } from '../reduce/glb.mjs'; import { env } from '../reduce/slim_cli.mjs';
+const av = process.argv.slice(2), ni = av.indexOf('--nozzles'), nz = ni < 0 ? null : av[ni + 1], files = av.filter((a, i) => a.endsWith('.js')), NZ = {}, dry = av.includes('--dry');
+const WHOLE = /^(root|body|hull|ship)$/i, MACH = /fan|wheel|rotor|prop|radar|turret|spin(?!e)|dish|flash|craft|shuttle/i, ALIVE = /young|jaw|leg|feeler|thumb|pincer|claw|sail|rib|tentacle|plate|feather|nose/i;
+const deg = V => { let m = 0; for (let i = 4; i < V.length; i += 4) { let d = 0; for (let c = 0; c < 4; c++) d += V[i + c] * V[c]; m = Math.max(m, 2 * Math.acos(Math.min(1, Math.abs(d))) * 57.3); } return m; };
+for (const f of files) {
+  const q = readLab(f), g = await Glb.open(q.glb.slice(), env), id = path.basename(f, '.js'), J0 = g.J, dv = new DataView(q.glb.buffer, q.glb.byteOffset, q.glb.length), jl = dv.getUint32(12, true), J = JSON.parse(new TextDecoder().decode(q.glb.subarray(20, 20 + jl))), bin = q.glb.subarray(28 + jl); let held = [], kept = [];
+  const a = J.animations.find(x => /^idle$/i.test(x.name)), a0 = J0.animations.find(x => /^idle$/i.test(x.name));
+  if (a) {
+    const add = [], T = Math.max(...a0.samplers.map(s => { const t = g.val(s.input); return t[t.length - 1]; })); let end = Math.ceil(bin.length / 4) * 4, two = -1;
+    const acc = (arr, type) => { const n = { SCALAR: 1, VEC3: 3, VEC4: 4 }[type], bytes = new Uint8Array(Float32Array.from(arr).buffer); J.bufferViews.push({ buffer: 0, byteOffset: end, byteLength: bytes.length }); add.push([end, bytes]); end += bytes.length; const o = { componentType: 5126, count: arr.length / n, type, bufferView: J.bufferViews.length - 1 }; if (type === 'SCALAR') { o.min = [Math.min(...arr)]; o.max = [Math.max(...arr)]; } J.accessors.push(o); return J.accessors.length - 1; };
+    a.channels.forEach((c, k) => {
+      const c0 = a0.channels[k], s0 = a0.samplers[c0.sampler], name = J.nodes[c.target.node].name || '', V = g.val(s0.output), n = c.target.path === 'rotation' ? 4 : 3, cnt = V.length / n; if (cnt < 2 || s0.interpolation === 'CUBICSPLINE') return;
+      let move = 0; if (n === 4) move = deg(V); else for (let i = n; i < V.length; i += n) move = Math.max(move, Math.hypot(V[i] - V[0], V[i + 1] - V[1], V[i + 2] - V[2])); if (move < (n === 4 ? .05 : 1e-4)) return;
+      const whole = WHOLE.test(name); if (!whole && !ALIVE.test(name) && (MACH.test(name) || (n === 4 && move > 25))) { kept.push(name + ' ' + move.toFixed(0)); return; } if (n === 4 && move > 120) { kept.push(name + ' ' + move.toFixed(0)); return; }
+      const mean = new Array(n).fill(0); for (let i = 0; i < cnt; i++) { let sg = 1; if (n === 4) { let d = 0; for (let j = 0; j < 4; j++) d += V[i * 4 + j] * V[j]; sg = d < 0 ? -1 : 1; } for (let j = 0; j < n; j++) mean[j] += sg * V[i * n + j] / cnt; } if (n === 4) { const l = Math.hypot(...mean); for (let j = 0; j < 4; j++) mean[j] /= l; }
+      const s = { interpolation: 'LINEAR' };
+      if (whole && c.target.path === 'translation') { s.input = a.samplers[c.sampler].input; s.output = acc(Array.from(V, (v, i) => mean[i % 3] + (v - mean[i % 3]) * .25), 'VEC3'); } else { if (two < 0) two = acc([0, T], 'SCALAR'); s.input = two; s.output = acc([...mean, ...mean], n === 4 ? 'VEC4' : 'VEC3'); }
+      a.samplers.push(s); c.sampler = a.samplers.length - 1; held.push(name + ' ' + (n === 4 ? move.toFixed(1) + '°' : c.target.path));
+    });
+    const used = [...new Set(a.channels.map(c => c.sampler))]; a.samplers = used.map(i => a.samplers[i]); a.channels.forEach(c => { c.sampler = used.indexOf(c.sampler); });
+    const x = a.extras || {}; for (const k of ['glow', 'power']) if (Array.isArray(x[k])) { const v = x[k].map(p => p[1]); x[k] = +(v.reduce((p, w) => p + w, 0) / v.length).toFixed(3); held.push(k); }
+    if (held.length && !dry) {
+      const B = new Uint8Array(end); B.set(bin); for (const [o, b] of add) B.set(b, o); J.buffers[0].byteLength = end; let t = new TextEncoder().encode(JSON.stringify(J)); const tl = Math.ceil(t.length / 4) * 4, out = new Uint8Array(28 + tl + end).fill(32), d = new DataView(out.buffer); d.setUint32(0, 0x46546C67, true); d.setUint32(4, 2, true); d.setUint32(8, out.length, true); d.setUint32(12, tl, true); d.setUint32(16, 0x4E4F534A, true); out.set(t, 20); d.setUint32(20 + tl, end, true); d.setUint32(24 + tl, 0x004E4942, true); out.set(B, 28 + tl); sound(await Glb.open(out.slice(), env)); writeLab(f, q, out);
+    }
+  }
+  console.log(id.padEnd(36), 'held', held.length, '| kept', kept.slice(0, 6).join(', '));
+  if (nz) {
+    const W = world(g), P = [], lodOf = new Set((J0.meshes || []).flatMap(m => ((m.extras || {}).lod || []).map(l => l.mesh))); let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    J0.nodes.forEach((nd, i) => { if (nd.mesh === undefined || lodOf.has(nd.mesh)) return; for (const p of J0.meshes[nd.mesh].primitives) { const A = {}; for (const [k, x] of Object.entries(p.attributes)) { const d = g.val(x); A[k] = { d, n: d.length / J0.accessors[x].count }; } const V = posed(g, i, A, W); for (let k = 0; k < V.length; k++) { lo[k % 3] = Math.min(lo[k % 3], V[k]); hi[k % 3] = Math.max(hi[k % 3], V[k]); } const m = J0.materials[p.material] || {}, em = m.emissiveFactor || [0, 0, 0], st = ((m.extensions || {}).KHR_materials_emissive_strength || {}).emissiveStrength || 1; P.push({ V, I: p.indices === undefined ? null : g.raw(p.indices), name: m.name || '', em: em.map(v => v * st), light: (m.extras || {}).light }); } });
+    const L = hi[2] - lo[2], C = [];
+    for (const p of P) { const e = Math.max(...p.em), nm = /engine|burner|thrust|exhaust|nozzle|core|plume/i.test(p.name); if (e < .5 || (p.light && /blink|strobe/.test(p.light.mode)) || (p.em[0] > 4 * p.em[1] && p.em[0] > 4 * p.em[2] && !nm && !process.env.RED) || (p.em[1] > 3 * p.em[0] && p.em[1] > 2 * p.em[2])) continue; const n = p.I ? p.I.length : p.V.length / 3;
+      for (let i = 0; i < n; i += 3) { const v = [0, 1, 2].map(k => { const j = p.I ? p.I[i + k] : i + k; return [p.V[j * 3], p.V[j * 3 + 1], p.V[j * 3 + 2]]; }), u = [0, 1, 2].map(k => v[1][k] - v[0][k]), w = [0, 1, 2].map(k => v[2][k] - v[0][k]), x = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...x); if (l < 1e-9 || -x[2] / l < .6) continue; const c = [0, 1, 2].map(k => (v[0][k] + v[1][k] + v[2][k]) / 3); if (c[2] > lo[2] + .5 * L) continue; C.push([...c, l / 2, p.em, nm ? 1.6 : 1]); } }
+    const G = []; for (const c of C.sort((x, y) => y[3] - x[3])) { let b = G.find(q => Math.hypot(q.x / q.a - c[0], q.y / q.a - c[1]) < Math.max(.035 * L, .9 * Math.sqrt(q.a / Math.PI)) && Math.abs(q.z - c[2]) < .15 * L); if (!b) G.push(b = { x: 0, y: 0, z: c[2], a: 0, e: [0, 0, 0], w: 0 }); b.x += c[0] * c[3]; b.y += c[1] * c[3]; b.a += c[3]; b.z = Math.min(b.z, c[2]); b.w = Math.max(b.w, c[5]); for (let k = 0; k < 3; k++) b.e[k] += c[4][k] * c[3]; }
+    const R = G.map(b => ({ x: b.x / b.a, y: b.y / b.a, z: b.z, r: Math.sqrt(b.a / Math.PI), e: b.e, w: b.w })).filter(b => b.r > .004 * L), mx = Math.max(0, ...R.map(b => b.r * b.w)), body = J0.nodes.findIndex(n => n.name === 'body'), bw = body < 0 ? null : W[body], bp = bw ? [bw[12], bw[13], bw[14]] : [0, 0, 0];
+    NZ[id] = R.filter(b => b.r * b.w > .4 * mx).sort((x, y) => y.r - x.r).slice(0, 10).map(b => { const m = Math.max(...b.e) || 1; return { type: 'thruster', at: [b.x - bp[0], b.y - bp[1], b.z - bp[2]].map(v => +v.toFixed(3)), dir: [0, 0, -1], r: +(b.r * .95).toFixed(3), len: +Math.max(b.r * 7, .05 * L).toFixed(2), color: b.e.map(v => +Math.max(.12, v / m).toFixed(2)), node: body < 0 ? 'root' : 'body' }; }); console.log('   nozzles', NZ[id].map(b => b.at.join(',') + ' r' + b.r).join(' | ') || 'NONE');
+  }
+}
+if (nz) fs.writeFileSync(nz, JSON.stringify(NZ));

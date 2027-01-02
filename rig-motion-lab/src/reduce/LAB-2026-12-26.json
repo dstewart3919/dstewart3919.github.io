@@ -1,0 +1,714 @@
+{
+"boat": [
+87848,
+36371
+],
+"cannon": [
+30026,
+21618
+],
+"claw": [
+49658,
+23638
+],
+"crystalstaff": [
+17868,
+14122
+],
+"druidstaff": [
+17884,
+10222
+],
+"energysword": [
+8652,
+7650
+],
+"fighter": [
+86592,
+35883
+],
+"gunboat": [
+70051,
+28397
+],
+"hawk": [
+60660,
+26658
+],
+"hovercar": [
+74848,
+40215
+],
+"hypercar": [
+147751,
+54317
+],
+"mech": [
+168990,
+61661
+],
+"meg": [
+245004,
+55050
+],
+"pistol": [
+30332,
+21987
+],
+"raider": [
+89524,
+33349
+],
+"rex": [
+177588,
+53947
+],
+"rifle": [
+65284,
+26802
+],
+"rocks": [
+39562,
+33970
+],
+"runesword": [
+14080,
+11056
+],
+"spine": [
+51716,
+22716
+],
+"stego": [
+159312,
+58262
+],
+"supercar": [
+144058,
+45723
+],
+"sword": [
+8456,
+4224
+],
+"t01_testbot": [
+61774,
+47494
+],
+"tank": [
+48628,
+48628
+],
+"trooper": [
+30896,
+25981
+],
+"v001_ironwarden": [
+51416,
+43098
+],
+"v002_ridgeback": [
+52860,
+45606
+],
+"v003_steelhound": [
+57964,
+48920
+],
+"v017_thunderhawk": [
+57711,
+34022
+],
+"v026_mammothvan": [
+59394,
+49943
+],
+"v031_falconfline": [
+55344,
+33260
+],
+"v032_razorstrike": [
+45515,
+28077
+],
+"v033_nightglidebomber": [
+53156,
+23539
+],
+"v034_titanheavybomber": [
+67207,
+38045
+],
+"v035_hogbackattack": [
+48609,
+31401
+],
+"v036_skylancevtol": [
+49703,
+32082
+],
+"v037_phantomwraith": [
+60774,
+27569
+],
+"v038_mirageinterceptor": [
+42089,
+24933
+],
+"v039_stormcrownaval": [
+60936,
+25965
+],
+"v040_warhawktwinboom": [
+68325,
+34329
+],
+"v041_silverarrow": [
+45675,
+24685
+],
+"v042_vanguardtiltrotor": [
+59608,
+33267
+],
+"v043_cobragunshipjet": [
+40109,
+24547
+],
+"v044_aurorahypersonic": [
+53964,
+25280
+],
+"v045_wasplightstrike": [
+45686,
+28064
+],
+"v046_starling": [
+49108,
+25168
+],
+"v047_voidneedle": [
+35622,
+21669
+],
+"v048_crabskirmisher": [
+26704,
+25320
+],
+"v049_pylonwasp": [
+40270,
+40270
+],
+"v050_marauderbrute": [
+42828,
+31733
+],
+"v052_crystaldart": [
+10536,
+10114
+],
+"v053_bomberhammer": [
+51625,
+35913
+],
+"v054_scoutpebble": [
+39046,
+32008
+],
+"v055_deltashrike": [
+52156,
+33322
+],
+"v056_twinhullcobra": [
+61639,
+42412
+],
+"v057_gravitylancer": [
+48334,
+28074
+],
+"v058_ghostraptor": [
+33191,
+12442
+],
+"v059_saberwing": [
+46263,
+27195
+],
+"v060_hivedronefighter": [
+29086,
+27039
+],
+"v062_harborguard": [
+45199,
+27029
+],
+"v068_riverraider": [
+32568,
+20603
+],
+"v070_tugmaster": [
+50834,
+37214
+],
+"v085_dominionbattlecruiser": [
+48530,
+48530
+],
+"v086_arkofhelios": [
+54318,
+54318
+],
+"v087_hammerheaddreadnought": [
+57790,
+57790
+],
+"v088_shardcarrier": [
+49688,
+49688
+],
+"v089_biomechhiveship": [
+56181,
+50147
+],
+"v090_spearoforion": [
+33989,
+33989
+],
+"v091_titanfortressship": [
+75128,
+75128
+],
+"v092_crimsoncorsaircruiser": [
+62002,
+62002
+],
+"v093_aegiscommandship": [
+38866,
+38866
+],
+"v094_obsidiandagger": [
+37168,
+37168
+],
+"v095_leviathanfreighter": [
+66208,
+66208
+],
+"v096_crystalcathedral": [
+38956,
+38956
+],
+"v097_ironcladharbinger": [
+57444,
+57444
+],
+"v098_solarlancecruiser": [
+42944,
+42944
+],
+"v099_gargantuasiegeship": [
+66238,
+66238
+],
+"v100_wraithship": [
+45006,
+35334
+],
+"w01_voidlancer": [
+87958,
+36058
+],
+"w02_hivespitter": [
+98620,
+43006
+],
+"w03_crimsonthorn": [
+51571,
+26375
+],
+"w04_pearlweaver": [
+100794,
+49168
+],
+"w05_abyssmaw": [
+101440,
+40956
+],
+"w06_sporelauncher": [
+95784,
+45796
+],
+"w07_emberfang": [
+92366,
+25812
+],
+"w08_gloamscythe": [
+73528,
+37437
+],
+"w09_frostsiren": [
+55112,
+28028
+],
+"w100_pioneerlonggun": [
+5982,
+5002
+],
+"w10_marrowburst": [
+90370,
+39580
+],
+"w11_nestwarden": [
+119234,
+58057
+],
+"w12_silkneedle": [
+60568,
+25962
+],
+"w13_tidecaller": [
+91826,
+37244
+],
+"w14_rangerar9": [
+12644,
+10366
+],
+"w15_breacher12": [
+8308,
+6704
+],
+"w16_longwatch": [
+14620,
+11964
+],
+"w17_hornetsmg": [
+9316,
+8095
+],
+"w18_anvilcannon": [
+13306,
+11639
+],
+"w19_hammerfall": [
+14614,
+13234
+],
+"w20_sentry45": [
+9160,
+7922
+],
+"w21_marauderdmr": [
+14238,
+11907
+],
+"w22_rivetgun": [
+14834,
+13736
+],
+"w23_grenadiergl": [
+12034,
+10642
+],
+"w24_vanguardcarbine": [
+12818,
+10433
+],
+"w25_ironcladautoshotgun": [
+13334,
+11514
+],
+"w26_wardenrevolver": [
+88930,
+28792
+],
+"w27_plasmariflepx": [
+113456,
+31291
+],
+"w28_railspear": [
+12590,
+11288
+],
+"w29_arcpulse": [
+11672,
+11046
+],
+"w30_solarlance": [
+80062,
+29530
+],
+"w31_gaussbreaker": [
+117892,
+29507
+],
+"w32_photonpistol": [
+10202,
+8764
+],
+"w33_ioncutter": [
+92224,
+26774
+],
+"w34_novalauncher": [
+45044,
+25873
+],
+"w35_singularityrail": [
+44100,
+18597
+],
+"w36_teslaarc": [
+41796,
+20574
+],
+"w37_cryoprojector": [
+44570,
+34804
+],
+"w38_prismblaster": [
+40758,
+22234
+],
+"w39_boneripper": [
+49543,
+49543
+],
+"w40_hornspike": [
+46583,
+38491
+],
+"w41_mawshotgun": [
+49168,
+47210
+],
+"w42_chitinsting": [
+43989,
+42779
+],
+"w43_demoncannon": [
+50568,
+48008
+],
+"w44_tusklauncher": [
+50578,
+46407
+],
+"w45_wraithfang": [
+38024,
+27570
+],
+"w46_gutterhound": [
+47454,
+45506
+],
+"w47_widowkiss": [
+44900,
+33322
+],
+"w48_ribcageauto": [
+47756,
+47756
+],
+"w49_krakenspitter": [
+46409,
+46409
+],
+"w50_titanskullcannon": [
+47783,
+45579
+],
+"w51_constableauto": [
+34626,
+16900
+],
+"w52_magnumjudge": [
+40588,
+27478
+],
+"w53_dustdevilrevolver": [
+41041,
+24627
+],
+"w54_compactcarry": [
+34492,
+16162
+],
+"w55_burstmachinepistol": [
+28178,
+17645
+],
+"w56_duelistlongslide": [
+24294,
+16770
+],
+"w57_marshalsingleaction": [
+36138,
+21795
+],
+"w58_tigerstripeauto": [
+24684,
+15384
+],
+"w59_handcannon600": [
+24984,
+17260
+],
+"w60_patrolrevolver": [
+23812,
+18060
+],
+"w61_wastelandzippistol": [
+27320,
+15234
+],
+"w62_skirmisherdualstack": [
+22144,
+13418
+],
+"w63_riotpump": [
+27788,
+17794
+],
+"w64_coachgun": [
+23284,
+13536
+],
+"w66_drumsweeper": [
+34328,
+20408
+],
+"w67_bullpupbreacher": [
+29104,
+18298
+],
+"w68_swatauto12": [
+9310,
+6723
+],
+"w69_leverhunter": [
+6780,
+5518
+],
+"w70_salvagescattergun": [
+11126,
+9479
+],
+"w71_tigerpump": [
+9942,
+7976
+],
+"w72_quadbarrelhammer": [
+9628,
+8572
+],
+"w73_rotaryshellslinger": [
+14119,
+11763
+],
+"w74_trenchsweeper": [
+8390,
+6966
+],
+"w75_whirlwindminigun": [
+12952,
+10965
+],
+"w76_vulcancompact": [
+10734,
+9091
+],
+"w77_pintleheavymg": [
+10866,
+9668
+],
+"w78_tripodgatling": [
+16518,
+11980
+],
+"w79_scrapchaingun": [
+12764,
+11828
+],
+"w80_supportsquadgun": [
+8972,
+7446
+],
+"w81_bunkerbusterhmg": [
+8358,
+7062
+],
+"w82_riotrotary": [
+9088,
+7730
+],
+"w83_alleysmg": [
+9340,
+7588
+],
+"w84_courierpdw": [
+7780,
+6694
+],
+"w85_mobdrumsmg": [
+7900,
+6412
+],
+"w86_ravensuppressedsmg": [
+11218,
+9558
+],
+"w87_dustersmg": [
+9446,
+8310
+],
+"w88_hawkeyemicrosmg": [
+9144,
+8196
+],
+"w89_urbancobrapdw": [
+13916,
+11065
+],
+"w90_fieldmastertrenchsmg": [
+6880,
+5633
+],
+"w91_sentinelbattlerifle": [
+12384,
+10426
+],
+"w92_skyfallcarbine": [
+8980,
+7936
+],
+"w93_tankhunteratlauncher": [
+17529,
+15266
+],
+"w94_pyreflamethrower": [
+14460,
+11329
+],
+"w96_thumpergrenadelauncher": [
+9102,
+8374
+],
+"w97_boomstickdmr": [
+10440,
+7239
+],
+"w98_hexpumplauncher": [
+10466,
+8604
+],
+"w99_hunterlongshot": [
+12050,
+9770
+],
+"walker": [
+57862,
+22042
+]
+}

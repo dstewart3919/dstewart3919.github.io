@@ -1,0 +1,11 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes_glass')
+from _vehicles_kit import *
+m = Veh('v059_saberwing')
+m.canopy([12], tint=(.72, .72, .74), helmet=(.3, .02, .02), suit=(.03, .03, .033), glow=(1, .3, .08), accent=(1, .08, .04))
+m.navs()
+m.burner([0, 3.39, -5.4], .38)
+m.burner([1.19, 3.39, -5.14], .3, mirror=True)
+m.fintip(col=(1, .3, .1))
+m.beacon(-.4)
+m.chin(3.4, r=.07)
+m.save()

@@ -1,0 +1,21 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes')
+from _propsb import *
+m = Model('w64_coachgun')
+body(m, prims=[0, 1], sub=[ell(-.1095, .309, .0225, .0125), rect(.02, .2, .6, .5)], add=[rect(-.09, .335, .02, .413), ell(-.1095, .309, .029, .019)], open_=.0025, n=2.4, W=[(None, .0165, .008), (rect(-.51, .2, -.24, .4), lambda z, y: .0175 + .006 * np.clip((-z - .24) / .2, 0, 1), .016), (rect(-.16, .27, -.075, .3295), .0065, .003), (rect(-.165, .33, .05, .43), .0215, .010)], top=(.501, 3.2), topmin=.36, topz=(-9, -.04), rear=endv(art(113, 113, 80, 95, True), .023, .275, .078, .03), nrm=.4, lum=.05, rough=.42, metal=.3, tris=17000, soft=2)
+only_flash(m)
+B = dict(color=(.12, .125, .135), rough=.3, metal=.92); W = dict(color=(.095, .036, .014), rough=.42, metal=0)
+for y in (.3965, .3535): m.lathe([0, y, -.045], [0, y, .4985], [(0, .0212), (.25, .0200), (.985, .0188), (1, .0176), (.9995, .0152), (.9985, .0146), (.86, .0144)], segs=44, bone='weapon', **B); m.cyl([0, y, .42], [0, y, .425], .0146, bev=0, bone='weapon', color=DARK, rough=.9, metal=0)
+m.box([0, .375, .225], [.0085, .010, .53], bev=.002, bone='weapon', **B); m.box([0, .4165, .225], [.0075, .0035, .53], bev=.0008, bone='weapon', **B)
+for y in (.3965, .3535): m.lathe([0, y, .478], [0, y, .488], [(0, .0186), (.2, .0200), (.8, .0200), (1, .0186)], segs=44, bone='weapon', **B)
+m.lathe([0, .4185, .472], [0, .4255, .472], [(0, .0022), (.4, .0022), (.7, .0032), (1, .0012)], segs=16, bone='weapon', color=(.7, .5, .15), rough=.25, metal=.9)
+# wooden fore-end with a chequered panel and an iron tip
+m.warp(m.box([0, .3435, .115], [.049, .034, .225], bev=.011, bone='weapon', **W), lambda P: np.c_[P[:, 0] * (1 - .25 * np.clip((P[:, 2] - .05) / .18, 0, 1)), P[:, 1] + .006 * np.clip((P[:, 2] - .05) / .18, 0, 1), P[:, 2]], normals=30)
+for i in range(11):
+    for sg in (1, -1): m.box([.0238 - .00025 * i, .3435, .055 + i * .0105], [.0014, .0155, .0011], bev=0, rot=rotm('x', 38 * sg), mirror=True, bone='weapon', color=(.05, .018, .008), rough=.6, metal=0)
+m.box([0, .3475, .2275], [.037, .027, .010], bev=.004, bone='weapon', **B)
+for x in (.0125,): m.tube([[x, .398, -.070], [x, .415, -.079], [x + .001, .428, -.092], [x + .001, .4285, -.104]], [.0062, .0052, .0046, .0032], segs=12, mirror=True, bone='weapon', **B)
+for z in (-.118, -.1005): trigger(m, [(z + .002, .3285), (z - .002, .319), (z + .003, .3095), (z + .0075, .3055)], r=.0022, hx=.0045, **B)
+for z, y in ((-.125, .357), (-.055, .372), (-.02, .347), (-.09, .345)): screw(m, y, z, .0042, **B)
+m.box([0, .277, -.4975], [.047, .152, .010], bev=.002, bone='weapon', color=(.02, .02, .022), rough=.7, metal=.1)
+flash_at(m, .3965, -.01, .5)
+m.save()

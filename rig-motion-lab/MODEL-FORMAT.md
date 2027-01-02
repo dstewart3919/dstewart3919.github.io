@@ -127,9 +127,10 @@ color = (reflection + bodyLight * tint * base.a + emissive) / alpha    // with S
 FX Lab's engine already has every piece of this:
 - `FXR.refl.cube` and `FXR.refl.faceView` capture the probe (the chrome-orb effect builds its sky cube the same way).
 - `FXR.refl.bindCube` binds it.
+- In the Lab every flat piece whose material is `reflect: { type: 'mirror' }` gets such a picture by itself (`drawMirrors` in viewer.js): the nearest two a frame, up to 1024 px, cut to the mirror's outline on the screen, with the model in it. Curved mirrors use the probe. The picture sits in the roughness texture slot, because phones allow only 16 textures in a shader.
 - `FXR.refl.mirror`, `planeView`, `oblique` and `planar` do the flat-mirror case, exactly as the water already does.
 
-Budget per probe capture: six views of terrain, sky and props at 128 px, about 6 × (draw calls of one shadow pass), plus one mip generation. A car's mirrors cost nothing extra once the probe exists.
+Budget per probe capture: six views of terrain, sky and props (the Lab: 256 px on phones, 512 px on computers), about 6 × (draw calls of one shadow pass), plus one mip generation. A car's mirrors cost nothing extra once the probe exists.
 
 The Lab does all of this. The "Reflections" chip under Light turns it off, falling back to the sky-only lookup.
 

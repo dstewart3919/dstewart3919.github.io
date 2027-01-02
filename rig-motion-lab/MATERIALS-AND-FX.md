@@ -27,7 +27,7 @@
   - `muzzle`: a burst of flash, sparks and smoke.
 - **Where emitters come from:**
   - The model entry's `fx: [...]`, or `fx.json` for the pipeline-built vehicles.
-  - Automatic muzzle bursts on any model with a `flash` bone (all 104 weapons and the tank), fired when the bone pops out during a clip.
+  - Automatic muzzle bursts on any model with a `flash` bone (or several: `flash`, `flash2`, ...) (all 104 weapons and the tank), fired when the bone pops out during a clip.
   - The burst colour comes from `fxColor` or from the glow named in the description; otherwise gunfire orange.
 - **fx.json:** made by `src/find_thrusters.py`, which finds nozzles from engine glow painted in each vehicle's colour atlas on rear-facing faces.
   - Detected on 16 flying vehicles. The rest have no painted glow at their sterns.

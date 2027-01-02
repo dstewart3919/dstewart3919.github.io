@@ -57,7 +57,7 @@
       let k = pick[mat.name] || (e.mats && e.mats[mat.name]);
       const x = mat.extras || {};
       if (!k && x.preset) k = x.preset;
-      if (!k && x.reflect) k = String(x.reflect).toLowerCase() === 'mirror' ? 'mirror' : 'chrome';
+      if (!k && x.reflect) k = String(x.reflect.type || x.reflect).toLowerCase() === 'mirror' ? 'mirror' : 'chrome';
       if (!k && mat._sideGlass) k = 'glasssheet';
       if (!k && !mat.glass && !mat.photo) for (const [re, kk] of NAME_RULES) if (re.test(mat.name)) { k = kk === 'glass' && mat.tBase ? 'glasssheet' : kk; break; }
       apply(mat, k || 'asbuilt');
@@ -110,10 +110,11 @@
   // cut from its own colour texture (near-white texels for a white glow, bright texels of the named hue otherwise)
   const HUES = { cyan: 190, teal: 170, green: 120, lime: 90, red: 0, crimson: 350, orange: 28, amber: 40, yellow: 55, gold: 45, blue: 220, violet: 270, purple: 285, magenta: 305, pink: 330 };
   function autoGlow(m) {
-    const e = m.entry || {}, ab = (e.about || '').toLowerCase(), g = ab.match(/([a-z]+(?: [a-z]+)?) glow/);
+    const e = m.entry || {}, ab = (e.about || '').toLowerCase(), g = ab.match(/([a-z]+(?: [a-z]+)?) glow\b/);
     if (!g || /\bno glow/.test(ab) || m._autoGlow) return; const ms = mats(m); if (ms.some(x => x.tEmis || (x.emissive || []).some(v => v > 0))) return; m._autoGlow = 1;
     let hue = null; for (const [k, h] of Object.entries(HUES)) if (g[1].includes(k)) hue = h;
     for (const mat of ms) {
+      if (mat.texTile) continue;                                   // a tiling detail map is not a painted skin: nothing to cut a glow from
       const bmp = mat.tBase && H.TEXSRC.get(mat.tBase); if (!bmp) continue;
       const k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height)), w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
       const cv = new OffscreenCanvas(w, h), cx = cv.getContext('2d'); cx.drawImage(bmp, 0, 0, w, h); const im = cx.getImageData(0, 0, w, h), d = im.data; let lit = 0;

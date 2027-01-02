@@ -1,0 +1,260 @@
+{
+ "about_template": "Bipedal robot or mech, 3 m, arms hanging. Rigid: one part per bone, boxes made from the bones.",
+ "kind": "rigid",
+ "size": {
+  "axis": "height",
+  "metres": 3.0
+ },
+ "mirror": true,
+ "retopo": {
+  "mode": "decimate",
+  "faces": 8000
+ },
+ "bones": [
+  {
+   "name": "root",
+   "head": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "hips",
+   "parent": "root",
+   "head": [
+    0,
+    1.55,
+    0
+   ],
+   "swing": [
+    [
+     0,
+     1,
+     0
+    ],
+    25
+   ]
+  },
+  {
+   "name": "chest",
+   "parent": "hips",
+   "head": [
+    0,
+    1.8,
+    0
+   ],
+   "tail": [
+    0,
+    2.5,
+    0
+   ],
+   "swing": [
+    [
+     0,
+     1,
+     0
+    ],
+    30
+   ],
+   "idle": [
+    [
+     0,
+     1,
+     0
+    ],
+    2
+   ]
+  },
+  {
+   "name": "head",
+   "parent": "chest",
+   "head": [
+    0,
+    2.55,
+    0.05
+   ],
+   "tail": [
+    0,
+    2.95,
+    0.05
+   ],
+   "swing": [
+    [
+     0,
+     1,
+     0
+    ],
+    40
+   ]
+  },
+  {
+   "name": "arm.L",
+   "parent": "chest",
+   "head": [
+    0.62,
+    2.35,
+    0
+   ],
+   "tail": [
+    0.7,
+    1.75,
+    0
+   ],
+   "swing": [
+    [
+     1,
+     0,
+     0
+    ],
+    60
+   ]
+  },
+  {
+   "name": "fore.L",
+   "parent": "arm.L",
+   "head": [
+    0.7,
+    1.75,
+    0
+   ],
+   "tail": [
+    0.72,
+    1.15,
+    0.1
+   ],
+   "swing": [
+    [
+     1,
+     0,
+     0
+    ],
+    -70
+   ]
+  },
+  {
+   "name": "leg.L",
+   "parent": "hips",
+   "head": [
+    0.3,
+    1.5,
+    0
+   ],
+   "tail": [
+    0.32,
+    0.85,
+    0
+   ],
+   "swing": [
+    [
+     1,
+     0,
+     0
+    ],
+    35
+   ]
+  },
+  {
+   "name": "shin.L",
+   "parent": "leg.L",
+   "head": [
+    0.32,
+    0.85,
+    0
+   ],
+   "tail": [
+    0.32,
+    0.18,
+    0
+   ],
+   "swing": [
+    [
+     1,
+     0,
+     0
+    ],
+    -55
+   ]
+  },
+  {
+   "name": "foot.L",
+   "parent": "shin.L",
+   "head": [
+    0.32,
+    0.18,
+    0
+   ],
+   "tail": [
+    0.32,
+    0.05,
+    0.3
+   ],
+   "swing": [
+    [
+     1,
+     0,
+     0
+    ],
+    20
+   ]
+  }
+ ],
+ "parts": [
+  {
+   "name": "pelvis",
+   "bone": "hips",
+   "box": [
+    [
+     -0.45,
+     1.35,
+     -0.35
+    ],
+    [
+     0.45,
+     1.75,
+     0.35
+    ]
+   ]
+  },
+  {
+   "name": "torso",
+   "bone": "chest",
+   "box": [
+    [
+     -0.6,
+     1.75,
+     -0.5
+    ],
+    [
+     0.6,
+     2.55,
+     0.55
+    ]
+   ]
+  },
+  {
+   "name": "head",
+   "bone": "head"
+  },
+  {
+   "name": "arm.L",
+   "bone": "arm.L"
+  },
+  {
+   "name": "fore.L",
+   "bone": "fore.L"
+  },
+  {
+   "name": "leg.L",
+   "bone": "leg.L"
+  },
+  {
+   "name": "shin.L",
+   "bone": "shin.L"
+  },
+  {
+   "name": "foot.L",
+   "bone": "foot.L"
+  }
+ ]
+}

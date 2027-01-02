@@ -1,0 +1,10 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes_glass')
+from _vehicles_kit import *
+m = Veh('v043_cobragunshipjet')
+m.canopy([12], zmax=4.62, tint=(.55, .42, .36), helmet=(.35, .03, .03), suit=(.02, .02, .022), glow=(1, .35, .1), accent=(1, .1, .05))
+m.navs()
+m.burner([1.18, 3.71, -7.95], .62, mirror=True)
+m.fintip()
+m.beacon(-0.5)
+m.landing(1.3)
+m.save()

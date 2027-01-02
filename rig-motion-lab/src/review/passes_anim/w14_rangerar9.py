@@ -1,0 +1,11 @@
+from _propsC_kit import *
+g = Gun('w14_rangerar9'); st = g.ids(z=(-.6, -.258))
+g.trigger(46); g.mag([12, 20, 40]); g.mv('stock', st, [0, .38, -.26]); g.cyl([0, .381, -.24], [0, .381, -.335], .0125, bone='weapon', **BLACK)
+g.port((-.052, .031, .3745, .4015))
+g.fire('Fire', [.06], .9, kick=5, back=.018, f=3.6, cyc=.09)
+g.fire('Burst', [.06, .15, .24], 1.2, kick=3.6, back=.013, f=4.2, d=9, climb=2.5, yaw=.8, cyc=.075, auto=True)
+g.swap('Reload', 'drop', 2.4, .12, (-14, 10, -22), .1)
+g.rack('Bolt Check', 1.9, (-6, 26, -14))
+g.play('Set Stock', 2.4, {'stock': dict(move=[(0, O), (.45, O), (.75, (0, 0, -.042), 'back'), (1.4, (0, 0, -.042)), (1.68, (0, 0, .004), 'in'), (1.76, O)]), 'weapon': g.carry(2.4, (-4, 14, -8), (0, .02, .01), .4, .5, [(.74, (-2.5, 0, 1)), (1.68, (3, 0, 0))])}, loop=False, sound='clack', soundAt=.74)
+g.look('Inspect', [(.6, (-14, 40, 24), (0, .05, 0)), (1.5, (-12, 34, 20), (0, .05, 0)), (2.1, (10, -38, -30), (0, .07, 0)), (2.9, (8, -32, -26), (0, .07, 0))])
+g.done('Fire', 'Burst', 'Reload', 'Bolt Check', 'Set Stock', 'Inspect')

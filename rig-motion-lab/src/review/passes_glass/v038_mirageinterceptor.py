@@ -1,0 +1,10 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes_glass')
+from _vehicles_kit import *
+m = Veh('v038_mirageinterceptor')
+m.canopy([10], tint=(.88, .93, .88), helmet=(.3, .24, .14), suit=(.07, .05, .025), rail=0, skirt=0)
+m.navs()
+m.burner([0, 2.47, -8.4], .5)
+m.fintip()
+m.beacon(0)
+m.landing(1.2)
+m.save()

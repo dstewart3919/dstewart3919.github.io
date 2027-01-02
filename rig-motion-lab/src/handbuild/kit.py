@@ -203,7 +203,18 @@ def qm(*q):
     for b in q: ax, ay, az, aw = o; bx, by, bz, bw = b; o = np.array([aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz])
     return o
 rx = lambda d: qa((1, 0, 0), d); ry = lambda d: qa((0, 1, 0), d); rz = lambda d: qa((0, 0, 1), d)
-def export(g, parts, names, parent, heads, clips, title, key, glow_hue=None, glow=2.2, tone=0.75, rough=0.5, metal=0.25, normal=0.5, ao=None, out='/home/claude/v5/'):
+def ptg_detail(mat, shape, period, res=512):
+    """A Material Manager material's relief (Parallax Texture Generator, src/tripo/materials/ptg_bake.cjs), tiled over an
+    image of `shape` every `period` pixels: returns height 0..1, crevice shade 0..1 (1 = open) and a tangent normal map (RGB float -1..1)."""
+    import subprocess, tempfile, os
+    d = os.path.join(tempfile.gettempdir(), 'ptg_' + mat.replace('.', '_') + '_%d' % res)
+    if not os.path.exists(d + '/maps.json'): subprocess.run(['node', REPO + 'src/tripo/materials/ptg_bake.cjs', mat, d, str(res)], check=True, capture_output=True)
+    h = cv2.imread(d + '/height.png', 0).astype(np.float32) / 255; ao = cv2.imread(d + '/ao.png', 0).astype(np.float32) / 255
+    k = period / res; h = cv2.resize(h, (period, period), interpolation=cv2.INTER_AREA); ao = cv2.resize(ao, (period, period), interpolation=cv2.INTER_AREA)
+    reps = (shape[0] // period + 1, shape[1] // period + 1); H_ = np.tile(h, reps)[:shape[0], :shape[1]]; A_ = np.tile(ao, reps)[:shape[0], :shape[1]]
+    hp = np.pad(h, 1, mode='wrap'); gx = (hp[1:-1, 2:] - hp[1:-1, :-2]) / 2; gy = (hp[2:, 1:-1] - hp[:-2, 1:-1]) / 2; n = np.dstack([-gx * 6, gy * 6, np.ones_like(gx)]); n /= np.linalg.norm(n, axis=2, keepdims=True)
+    return H_, A_, np.tile(n, reps + (1,))[:shape[0], :shape[1]]
+def export(g, parts, names, parent, heads, clips, title, key, glow_hue=None, glow=2.2, tone=0.75, rough=0.5, metal=0.25, normal=0.5, ao=None, out='/home/claude/v5/', detail=None):
     def build():
         PARTS.clear(); [v.clear() for v in H.GROUPS.values()]; parts()
         for p in PARTS: p.setdefault('grp', 'hard')
@@ -221,12 +232,27 @@ def export(g, parts, names, parent, heads, clips, title, key, glow_hue=None, glo
     a = np.where(m_[..., None] > 0, a, fill)
     col = np.clip(((a / 255) ** 2.2 * tone), 0, 1) ** (1 / 2.2) * 255; col = (col * (1 - k) + a * k).astype(np.uint8); gl = np.clip(a * 1.4 * k, 0, 255).astype(np.uint8)
     tx = lambda f: Image.open(REPO + 'textures/%s/%s.webp' % (g.id, f)).convert('RGB').crop((0, 0, g.W, g.H))
-    H.PHOTO.update(images=[webp(Image.fromarray(col[..., ::-1])), webp(tx('normal')), webp(tx('height')), webp(Image.fromarray(gl[..., ::-1]))], depth=[0.003, 0.003], normal=normal, rough=rough, metal=metal, glow=glow if glow_hue else 0.0,
-                   name='Hull (projected sheet)', source='vehicle sheet %s; normal and height from the parallax-texture-generator photo path' % g.id[:4])
+    nrm_i, hgt_i, col_i, gl_i = tx('normal'), tx('height'), Image.fromarray(col[..., ::-1]), Image.fromarray(gl[..., ::-1]); src_note = ''
+    if detail:
+        # close-up detail from the Material Manager: the atlas is doubled in size and the material's panel relief (tiled every
+        # `period` metres of hull) is laid into the colour (crevice shade), the normal map and the height map. UVs are unchanged.
+        up = detail.get('up', 2); sz = (g.W * up, g.H * up); big = lambda im: np.asarray(im.resize(sz, Image.LANCZOS)).astype(np.float32)
+        C_, N_, Hh, G_ = big(col_i), big(nrm_i) / 127.5 - 1, big(hgt_i), big(gl_i); st = detail.get('strength', 0.5)
+        Hd, Ad, Nd = ptg_detail(detail['material'], (sz[1], sz[0]), max(16, int(round(detail.get('period', 10.0) / g.S * up))))
+        C_ *= (1 - st * 0.55 * (1 - Ad))[..., None] * (1 + st * 0.10 * (Hd - Hd.mean()))[..., None]
+        nb = np.dstack([N_[..., 0] + Nd[..., 0] * st * 1.4, N_[..., 1] + Nd[..., 1] * st * 1.4, N_[..., 2] * Nd[..., 2]]); nb /= np.maximum(np.linalg.norm(nb, axis=2, keepdims=True), 1e-6)
+        Hh = Hh * (1 - 0.45 * st) + Hd[..., None] * 255 * 0.45 * st
+        u8 = lambda a: Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)); col_i, nrm_i, hgt_i, gl_i = u8(C_), u8((nb + 1) * 127.5), u8(Hh), u8(G_)
+        src_note = '; close-up panel relief from the Material Manager material %s (Parallax Texture Generator), tiled every %g m' % (detail['material'], detail.get('period', 10.0))
+    H.PHOTO.update(images=[webp(col_i, 90), webp(nrm_i, 90), webp(hgt_i, 90), webp(gl_i, 85)], depth=[0.003, 0.003], normal=normal, rough=rough, metal=metal, glow=glow if glow_hue else 0.0,
+                   name='Hull (projected sheet)', source='vehicle sheet %s; normal and height from the parallax-texture-generator photo path%s' % (g.id[:4], src_note))
     H.export(out_name=g.id, js_key=key, generator=g.id[:4] + '-hand-builder', mesh_name=title, out_dir=out, mats={}, scale=max(4.0, 400.0 / g.L), clips=clips)
 
 BOXES = {'v089': dict(front=(20, 10, 298, 400), side=(300, 30, 990, 400), back=(990, 20, 1262, 400), top=(10, 385, 632, 705), under=(640, 385, 1262, 705)),
          'v092': dict(front=(20, 30, 300, 325), side=(300, 20, 946, 335), back=(946, 30, 1262, 325), top=(50, 330, 424, 714), under=(630, 340, 1252, 694)),
          'v049': dict(front=(20, 20, 358, 292), side=(360, 30, 874, 274), back=(880, 20, 1264, 292), top=(50, 290, 562, 704), under=(650, 290, 1192, 704)),
          'v060': dict(front=(30, 30, 394, 292), side=(408, 36, 894, 302), back=(908, 30, 1264, 298), top=(170, 366, 504, 714), under=(688, 306, 1166, 714)),
+         'v091': dict(front=(10, 20, 350, 310), side=(360, 10, 935, 310), back=(945, 20, 1270, 310), top=(20, 345, 620, 660), under=(670, 350, 1262, 660)),
+         'v095': dict(front=(10, 40, 345, 275), side=(355, 30, 915, 285), back=(920, 40, 1262, 275), top=(110, 390, 535, 690), under=(675, 340, 1205, 640)),
+         'v097': dict(front=(15, 80, 305, 290), side=(320, 90, 955, 295), back=(965, 80, 1262, 295), top=(15, 370, 625, 625), under=(660, 370, 1262, 630)),
          'v048': dict(front=(10, 40, 414, 308), side=(424, 50, 860, 328), back=(860, 50, 1274, 302), top=(190, 366, 434, 686), under=(848, 366, 1066, 686))}

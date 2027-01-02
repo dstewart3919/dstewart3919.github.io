@@ -1,0 +1,10 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes_glass')
+from _vehicles_kit import *
+m = Veh('v034_titanheavybomber')
+m.gone([95, 96])
+m.canopy([13], seats=-2, zmin=6.88, rail=.012, railcol=(.4, .4, .4), tint=(.85, .92, .9))
+m.navs()
+m.fintip()
+m.beacon(1)
+m.landing(2.4)
+m.save()

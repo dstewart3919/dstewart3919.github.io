@@ -1,0 +1,10 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes_glass')
+from _vehicles_kit import *
+m = Veh('v039_stormcrownaval')
+m.canopy([11], inset=.1, nmin=-.5, tint=(.8, .88, .95))
+m.navs()
+m.fintip()
+m.beacon(0)
+m.landing(1.4)
+m.burner([1.12, 2.71, -7.76], .36, mirror=True)
+m.save()

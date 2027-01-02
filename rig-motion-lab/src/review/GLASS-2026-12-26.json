@@ -1,0 +1,2080 @@
+{
+"rex": {
+"glass": [
+"clear cornea over each eye"
+],
+"light": [],
+"left": [
+"animal: no light; eyeball, slit pupil and iris rebuilt under the glass"
+]
+},
+"stego": {
+"glass": [
+"clear cornea over each eye"
+],
+"light": [],
+"left": [
+"animal: no light"
+]
+},
+"meg": {
+"glass": [
+"clear cornea over each eye"
+],
+"light": [],
+"left": [
+"animal: no light; faint stepped folds above the eye are older skin geometry"
+]
+},
+"hawk": {
+"glass": [
+"clear cornea over each eye"
+],
+"light": [],
+"left": [
+"animal: no light; the yellow streaks under the eye are in the older painted skin"
+]
+},
+"walker": {
+"glass": [
+"wet cornea over new clouded eyeballs"
+],
+"light": [],
+"left": [
+"no lids: the eyes stare a little"
+]
+},
+"trooper": {
+"glass": [
+"coated goggle glass",
+"helmet lamp and sensor lens",
+"screen panes on radio and back unit"
+],
+"light": [
+"helmet lamp",
+"two green screens",
+"red blinking radio light",
+"green back unit light",
+"small helmet strobe"
+],
+"left": []
+},
+"mech": {
+"glass": [
+"amber visor pane",
+"three sensor lenses behind it",
+"floodlight and shoulder lamp lenses",
+"covers on all panel lights",
+"reactor window"
+],
+"light": [
+"sensor eyes",
+"floodlights",
+"amber front and pulsing red rear shoulder lamps",
+"steady panel lights",
+"breathing reactor window"
+],
+"left": []
+},
+"fighter": {
+"glass": [
+"see-through canopy",
+"head-up glass",
+"wingtip lamp covers",
+"landing light",
+"nose sensor lens"
+],
+"light": [
+"cockpit screens and switches",
+"red left and green right wingtips",
+"red dorsal strobe",
+"white tail light",
+"landing light",
+"blue engine cores that no longer burn white"
+],
+"left": [
+"cockpit sits on the hull skin, so it is shallow"
+]
+},
+"hovercar": {
+"glass": [
+"clear canopy instead of black glass",
+"head and tail lamp covers",
+"two rear core lenses"
+],
+"light": [
+"steady head, day, tail, brake and dash lights",
+"breathing rear cores"
+],
+"left": [
+"thruster flames as before"
+]
+},
+"hypercar": {
+"glass": [
+"see-through canopy with a cabin inside",
+"four headlamp lenses",
+"covers on light blades and rear lamp"
+],
+"light": [
+"headlamps",
+"rear lamp",
+"dash cluster"
+],
+"left": [
+"blue strips as before; cabin is shallow above the body skin"
+]
+},
+"supercar": {
+"glass": [
+"see-through canopy with two seats inside",
+"four headlamp lenses",
+"brow and tail lamp covers"
+],
+"light": [
+"headlamps",
+"tail lamps",
+"dash cluster"
+],
+"left": [
+"lime strips as before; the stepped edge of the headlamp recess is older"
+]
+},
+"tank": {
+"glass": [
+"coated periscopes, gunner and commander sights",
+"driver periscopes",
+"weapon station lens",
+"sensor domes",
+"lamp covers"
+],
+"light": [
+"headlamps",
+"red and amber rear lamps, moved 6 cm back: the mud flaps hid them"
+],
+"left": [
+"green glow of the two sensor domes removed"
+]
+},
+"boat": {
+"glass": [
+"clear tinted cabin glass",
+"12 portholes with panes",
+"three roof spotlight lenses",
+"navigation light covers"
+],
+"light": [
+"lit portholes",
+"cabin strips and console",
+"roof spotlights",
+"red left, green right, white masthead and stern lights"
+],
+"left": [
+"the hull still clips a sliver of some portholes"
+]
+},
+"gunboat": {
+"glass": [
+"10 framed cabin panes over the painted windows",
+"camera lens",
+"searchlight and roof lamp lenses",
+"light covers"
+],
+"light": [
+"small screens behind the panes",
+"red left and green right side lights (right was cyan)",
+"masthead light",
+"searchlight",
+"roof lamps"
+],
+"left": [
+"painted cyan seams as before"
+]
+},
+"raider": {
+"glass": [
+"six amber eye domes",
+"wing pod glass",
+"tail and tip light covers"
+],
+"light": [
+"breathing pupils in the eyes",
+"tail and tip lights"
+],
+"left": [
+"painted seams and engines as before"
+]
+},
+"t01_testbot": {
+"glass": [
+"smoked visor pane",
+"chest core lens",
+"coolant vial in the back",
+"limb light covers"
+],
+"light": [
+"eyes",
+"breathing chest core",
+"vial",
+"limb strips",
+"blinking aerial tip"
+],
+"left": []
+},
+"sword": {
+"glass": [
+"cut garnet in a gold bezel on both pommel faces"
+],
+"light": [],
+"left": [
+"plain old weapon: no light belongs; the gold ornament made way for the stone"
+]
+},
+"runesword": {
+"glass": [
+"cut aquamarines on pommel and guard"
+],
+"light": [
+"breathing light under the stones"
+],
+"left": [
+"runes as before"
+]
+},
+"crystalstaff": {
+"glass": [
+"clear faceted crystal head",
+"aquamarines on ferrule and collar"
+],
+"light": [
+"lightning core inside the crystal",
+"breathing light under the stones"
+],
+"left": [
+"runes as before"
+]
+},
+"druidstaff": {
+"glass": [
+"amber drop in the curl",
+"two small amber drops"
+],
+"light": [
+"breathing hearts in the drops"
+],
+"left": [
+"runes as before"
+]
+},
+"rifle": {
+"glass": [
+"coated scope lens",
+"panes on both core windows and muzzle lights"
+],
+"light": [
+"core windows breathe, no longer burn white"
+],
+"left": [
+"crystal, runes and strips as before"
+]
+},
+"energysword": {
+"glass": [
+"blue glass blade body",
+"pane on the core window",
+"pommel stone"
+],
+"light": [
+"lit edge and veins inside the blade",
+"core window"
+],
+"left": [
+"blade still reads more as light than as glass by day"
+]
+},
+"pistol": {
+"glass": [
+"sleeves on the glow tubes and under rails",
+"emitter lens"
+],
+"light": [
+"tubes breathe",
+"rails, ring and emitter steady green"
+],
+"left": [
+"painted lights as before"
+]
+},
+"cannon": {
+"glass": [
+"domes on both dials",
+"covers on focus core and rear bars"
+],
+"light": [
+"dials, core and bars steady magenta, core breathes"
+],
+"left": [
+"painted lights as before"
+]
+},
+"spine": {
+"glass": [
+"amber eye with cornea on each flank",
+"amber beads on the ring",
+"muzzle core cover"
+],
+"light": [
+"beads",
+"breathing muzzle core"
+],
+"left": [
+"painted lights as before; the eyes do not glow"
+]
+},
+"claw": {
+"glass": [
+"sleeves on six glow tubes and the muzzle core"
+],
+"light": [
+"tubes breathe",
+"muzzle core"
+],
+"left": [
+"painted lights as before"
+]
+},
+"rocks": {
+"glass": [
+"amethyst geode",
+"quartz cluster",
+"emerald cluster",
+"cyan cluster"
+],
+"light": [
+"breathing cores in the cyan cluster"
+],
+"left": [
+"four new stones, geode_1 and crystals_1 to 3, in free places; the scattered scene rocks do not use them; geode points look greyer than the lining"
+]
+},
+"xbot": {
+"glass": [],
+"light": [],
+"left": [
+"third-party model: not touched"
+]
+},
+"w01_voidlancer": {
+"glass": [
+"glass over the two ribbed side gills, upper light slit and stock vents",
+"lens over the lit muzzle core"
+],
+"light": [
+"painted veins breathe, slightly stronger"
+],
+"left": [
+"gill glass reads faintly grey in studio light"
+]
+},
+"w02_hivespitter": {
+"glass": [
+"membrane over the brood sac, both sides",
+"muzzle lens"
+],
+"light": [
+"sac and veins breathe"
+],
+"left": []
+},
+"w03_crimsonthorn": {
+"glass": [
+"all side thorns are solid ruby glass"
+],
+"light": [
+"three glowing blood sacs under red glass per side, breathing"
+],
+"left": [
+"skin has no painted light to turn on"
+]
+},
+"w04_pearlweaver": {
+"glass": [
+"amber glass over the gold light channel and the front arc",
+"lit cabochons on receiver and grip"
+],
+"light": [
+"channel and cabochons breathe"
+],
+"left": [
+"muzzle lenses tried and removed: they dimmed the cores"
+]
+},
+"w05_abyssmaw": {
+"glass": [
+"large glass bell over the belly",
+"muzzle lens behind the teeth"
+],
+"light": [
+"seven light organs under the bell, four photophores per side, breathing out of step"
+],
+"left": []
+},
+"w06_sporelauncher": {
+"glass": [
+"glass domes over all nine orbs per side",
+"muzzle lens"
+],
+"light": [
+"orbs now emit and breathe"
+],
+"left": []
+},
+"w07_emberfang": {
+"glass": [
+"obsidian glass spines and tooth",
+"glass cornea and slit over the ember eye"
+],
+"light": [
+"lava cracks flicker gently"
+],
+"left": []
+},
+"w08_gloamscythe": {
+"glass": [
+"four violet glass drops per forearm side",
+"amber glass over two receiver slots"
+],
+"light": [
+"violet drops (accent) and amber slots breathe"
+],
+"left": [
+"muzzle lens tried and removed: it dimmed the core"
+]
+},
+"w09_frostsiren": {
+"glass": [
+"shards are clear ice",
+"three new crystals per side",
+"glass over the glowing channel and rear vent"
+],
+"light": [
+"channel breathes"
+],
+"left": [
+"ice shards are subtle against the skin"
+]
+},
+"w10_marrowburst": {
+"glass": [
+"glass corneas over five eyes per side",
+"four muzzle lenses"
+],
+"light": [
+"eyes now emit and breathe"
+],
+"left": []
+},
+"w11_nestwarden": {
+"glass": [
+"glass egg membrane per side plus two small sacs"
+],
+"light": [
+"lit egg heart and sacs, veins breathe"
+],
+"left": [
+"glass veins tried and reverted: lost their red"
+]
+},
+"w12_silkneedle": {
+"glass": [
+"five glass cells between the silk threads per side",
+"black glass spider eyes near the top"
+],
+"light": [
+"pale violet light in the cells, breathing"
+],
+"left": [
+"spider eyes are very small"
+]
+},
+"w13_tidecaller": {
+"glass": [
+"glass beads along barrel and shell chambers, glass over the side port and shell heart",
+"lens in the throat of the horn"
+],
+"light": [
+"beads, port and shell heart lit, ribs breathe"
+],
+"left": []
+},
+"w27_plasmariflepx": {
+"glass": [
+"glass tube over the plasma coil and the top channel, panes over six side lights per side",
+"muzzle lens"
+],
+"light": [
+"coil breathes"
+],
+"left": [
+"coil is a little paler behind the glass in studio light"
+]
+},
+"w28_railspear": {
+"glass": [
+"glass wall with end brackets over the charged rail, cover on the rear light bar"
+],
+"light": [
+"framed five-cell read-out and status lamp per side"
+],
+"left": []
+},
+"w29_arcpulse": {
+"glass": [
+"glass ring round the coil, pane over the emitter slots"
+],
+"light": [
+"two recessed fading cell read-outs and a lamp per side"
+],
+"left": []
+},
+"w30_solarlance": {
+"glass": [
+"glass over the sun lamps, top solar window, muzzle lens"
+],
+"light": [
+"lit cell window and three cabochons per side, breathing"
+],
+"left": []
+},
+"w31_gaussbreaker": {
+"glass": [
+"one long glass over the arc coils per side, reactor windows, glass ring on the muzzle light"
+],
+"light": [
+"pulse lamp per side, coils breathe"
+],
+"left": []
+},
+"w32_photonpistol": {
+"glass": [
+"emitter lens, glass cover on the side strip"
+],
+"light": [
+"recessed fading four-cell read-out and stock lamp per side"
+],
+"left": []
+},
+"w33_ioncutter": {
+"glass": [
+"red glass over the side slot, muzzle lens"
+],
+"light": [
+"recessed amber read-out, red and amber lamps per side"
+],
+"left": [
+"read-out is close in colour to the orange panel beside it"
+]
+},
+"w34_novalauncher": {
+"glass": [
+"glass over side and top reactor windows and two small ports per side"
+],
+"light": [
+"pulsing hub lamp per side, reactor breathes"
+],
+"left": [
+"measured vividness about 10 % under before in studio light"
+]
+},
+"w35_singularityrail": {
+"glass": [
+"glass tubes over five coil groups per side"
+],
+"light": [
+"pulse lamp per side, coils breathe"
+],
+"left": [
+"measured vividness about 4 % under before"
+]
+},
+"w36_teslaarc": {
+"glass": [
+"arc tube glass on both sides, front lens"
+],
+"light": [
+"painted arc now emits blue-white and flickers, four-cell read-out per side"
+],
+"left": []
+},
+"w37_cryoprojector": {
+"glass": [
+"icicles are clear ice, glass over the cryo tanks, front cells and lower tanks"
+],
+"light": [
+"tanks breathe"
+],
+"left": []
+},
+"w38_prismblaster": {
+"glass": [
+"six cut gems per side in coloured glass, cover on the side panel, crystal at the front"
+],
+"light": [
+"each gem has its own lit heart in its own colour, breathing in sequence"
+],
+"left": []
+},
+"w39_boneripper": {
+"glass": [
+"clear corneas on both eyes",
+"wet membrane over the gullet"
+],
+"light": [
+"red slit eyes in the big sockets, breathing",
+"glowing veins in the gullet"
+],
+"left": []
+},
+"w40_hornspike": {
+"glass": [
+"three amber sap blisters a side",
+"ember glass in the bore"
+],
+"light": [
+"amber cores, breathing",
+"warm sap in the horn spiral"
+],
+"left": []
+},
+"w41_mawshotgun": {
+"glass": [
+"corneas on two pairs of eyes",
+"boils of coloured glass, five a side"
+],
+"light": [
+"amber eyes",
+"dim red gullet",
+"red slits along the back"
+],
+"left": [
+"removed four teeth that stuck out of the brow",
+"gullet light is faint in daylight, reads at night"
+]
+},
+"w42_chitinsting": {
+"glass": [
+"clear domed membrane over both venom sacs"
+],
+"light": [
+"green gel in sacs, back slit and sting",
+"two yellow nuclei a side, breathing"
+],
+"left": [
+"back slit and sting stay painted, to keep the triangle budget"
+]
+},
+"w43_demoncannon": {
+"glass": [
+"corneas on four eyes",
+"ember glass in both flank bosses"
+],
+"light": [
+"orange eyes, slight flicker",
+"breathing boss cores"
+],
+"left": [
+"painted lava cracks and throat kept as they were"
+]
+},
+"w44_tusklauncher": {
+"glass": [
+"corneas in the skull hollow",
+"two resin drops a side",
+"amber glass inlay on the brow"
+],
+"light": [
+"amber eyes and drops"
+],
+"left": []
+},
+"w45_wraithfang": {
+"glass": [
+"corneas on two eyes"
+],
+"light": [
+"cyan ghost light in the pale veins, breathing",
+"cyan eyes"
+],
+"left": [
+"veins light about 8 % of the skin, thin lines but more than the brief suggests"
+]
+},
+"w46_gutterhound": {
+"glass": [
+"corneas on both eyes",
+"wet membrane over the gullet"
+],
+"light": [
+"red eyes",
+"veins in the gullet"
+],
+"left": [
+"painted out a stray third eye on one side of the crown"
+]
+},
+"w47_widowkiss": {
+"glass": [
+"spider-eye beads over the painted eyes",
+"hourglass inlay on the back"
+],
+"light": [
+"red beads",
+"red hourglass, breathing"
+],
+"left": []
+},
+"w48_ribcageauto": {
+"glass": [
+"wet membrane round an organ behind the ribs",
+"ember glass in the bore"
+],
+"light": [
+"thin glowing veins, breathing"
+],
+"left": [
+"dark flesh and veins after the lead review note; quiet by day"
+]
+},
+"w49_krakenspitter": {
+"glass": [
+"corneas on both eyes",
+"glass pustules",
+"wet membrane in the throat"
+],
+"light": [
+"green eyes, pustules and throat veins, breathing"
+],
+"left": []
+},
+"w50_titanskullcannon": {
+"glass": [
+"corneas on four eyes"
+],
+"light": [
+"ember eyes without pupils",
+"deep ember in the mouths"
+],
+"left": [
+"throat ember is painted into the skin, no new part"
+]
+},
+"w51_constableauto": {
+"glass": [
+"clear caps on the sight dots"
+],
+"light": [
+"green sight dots, front and rear"
+],
+"left": []
+},
+"w54_compactcarry": {
+"glass": [
+"clear caps on the sight dots"
+],
+"light": [
+"green sight dots, front and rear"
+],
+"left": []
+},
+"w55_burstmachinepistol": {
+"glass": [
+"clear caps on the sight dots"
+],
+"light": [
+"green sight dots, front and rear"
+],
+"left": []
+},
+"w62_skirmisherdualstack": {
+"glass": [
+"clear caps on the sight dots"
+],
+"light": [
+"green sight dots, front and rear"
+],
+"left": []
+},
+"w63_riotpump": {
+"glass": [
+"clear caps on the sight dots"
+],
+"light": [
+"green sight dots, front and rear"
+],
+"left": []
+},
+"w56_duelistlongslide": {
+"glass": [
+"clear caps on the sight dots"
+],
+"light": [
+"amber sight dots, front and rear"
+],
+"left": []
+},
+"w59_handcannon600": {
+"glass": [
+"clear caps on the sight dots"
+],
+"light": [
+"amber front dot, green rear dots"
+],
+"left": []
+},
+"w52_magnumjudge": {
+"glass": [
+"clear cap on the front insert"
+],
+"light": [
+"red front sight insert"
+],
+"left": [
+"no rear dots: a plain notch suits a revolver"
+]
+},
+"w60_patrolrevolver": {
+"glass": [
+"clear cap on the front insert"
+],
+"light": [
+"red front sight insert"
+],
+"left": [
+"no rear dots: a plain notch suits a revolver"
+]
+},
+"w20_sentry45": {
+"glass": [
+"clear caps on the sight dots",
+"real lens on the lamp"
+],
+"light": [
+"green sight dots, front and rear",
+"warm lamp under the barrel"
+],
+"left": []
+},
+"w58_tigerstripeauto": {
+"glass": [
+"clear caps on the sight dots",
+"real lens on the lamp"
+],
+"light": [
+"green sight dots, front and rear",
+"warm lamp under the barrel"
+],
+"left": []
+},
+"w67_bullpupbreacher": {
+"glass": [
+"clear caps on the sight dots",
+"real lens on the lamp"
+],
+"light": [
+"green sight dots, front and rear",
+"warm lamp under the barrel"
+],
+"left": []
+},
+"w66_drumsweeper": {
+"glass": [
+"clear cap on the front dot",
+"real lens on the lamp"
+],
+"light": [
+"green front dot",
+"warm lamp under the barrel"
+],
+"left": [
+"no rear sight on the model"
+]
+},
+"w26_wardenrevolver": {
+"glass": [
+"amber coated lens in the small tube under the barrel",
+"caps on the rear dots"
+],
+"light": [
+"two red rear dots"
+],
+"left": []
+},
+"w53_dustdevilrevolver": {
+"glass": [
+"brown bottle-glass bead on the front blade"
+],
+"light": [],
+"left": [
+"no light: it does not belong on this old design"
+]
+},
+"w57_marshalsingleaction": {
+"glass": [
+"milk-glass pearl on the front blade"
+],
+"light": [],
+"left": [
+"no light: it does not belong on this old design"
+]
+},
+"w61_wastelandzippistol": {
+"glass": [
+"green bottle-glass bead on the front blade"
+],
+"light": [],
+"left": [
+"no light: it does not belong on this old design"
+]
+},
+"w64_coachgun": {
+"glass": [
+"milk-glass pearl in the brass bead"
+],
+"light": [],
+"left": [
+"no light: it does not belong on this old design"
+]
+},
+"w14_rangerar9": {
+"glass": [
+"amber coated front lens, clear rear pane"
+],
+"light": [
+"red ring-and-dot reticle",
+"green dot on the front post"
+],
+"left": []
+},
+"w15_breacher12": {
+"glass": [
+"green glass sleeve on the fibre bead"
+],
+"light": [
+"green fibre bead on a new small foot at the rail front"
+],
+"left": []
+},
+"w16_longwatch": {
+"glass": [
+"front: hooded coated objective; rear: eyepiece pane over cross hairs (violet)"
+],
+"light": [
+"lit red reticle in the eyepiece"
+],
+"left": []
+},
+"w17_hornetsmg": {
+"glass": [],
+"light": [
+"amber indicator in the receiver slot, both sides"
+],
+"left": [
+"front sight dot dropped: hidden by the top cover"
+]
+},
+"w18_anvilcannon": {
+"glass": [
+"framed clear pane over the feed inspection opening"
+],
+"light": [
+"two green tritium dots on the rear sight",
+"green and amber status lamps on the side panel"
+],
+"left": []
+},
+"w19_hammerfall": {
+"glass": [
+"front: hooded coated objective; rear: eyepiece pane over cross hairs (amber)"
+],
+"light": [
+"lit red reticle in the eyepiece",
+"breathing green ready lamp, both sides"
+],
+"left": []
+},
+"w21_marauderdmr": {
+"glass": [
+"front: hooded coated objective; rear: eyepiece pane over cross hairs (violet)"
+],
+"light": [
+"lit red reticle in the eyepiece",
+"green dot on the front post"
+],
+"left": []
+},
+"w22_rivetgun": {
+"glass": [
+"glass pressure gauges replace the painted dish",
+"amber glass port at the rear housing"
+],
+"light": [
+"warm backlit gauge dial"
+],
+"left": [
+"gauge drums look large from the front"
+]
+},
+"w23_grenadiergl": {
+"glass": [],
+"light": [
+"green tritium dots: two rear, one front",
+"amber indicator in the top slot"
+],
+"left": []
+},
+"w24_vanguardcarbine": {
+"glass": [
+"green coated front lens, clear rear pane",
+"weapon light glass"
+],
+"light": [
+"red ring-and-dot reticle",
+"weapon light under the handguard"
+],
+"left": [
+"light head hangs just below the body line"
+]
+},
+"w25_ironcladautoshotgun": {
+"glass": [],
+"light": [
+"amber tritium dots: two rear, one front"
+],
+"left": []
+},
+"w68_swatauto12": {
+"glass": [
+"weapon light: mirror bowl under clear glass"
+],
+"light": [
+"warm white emitter"
+],
+"left": []
+},
+"w69_leverhunter": {
+"glass": [
+"ruby glass bead on the brass front blade"
+],
+"light": [],
+"left": [
+"old wooden design: no light"
+]
+},
+"w70_salvagescattergun": {
+"glass": [
+"amber glass bead at the muzzle"
+],
+"light": [],
+"left": [
+"salvage design: no light"
+]
+},
+"w71_tigerpump": {
+"glass": [],
+"light": [
+"green tritium dots: two rear, one front"
+],
+"left": []
+},
+"w72_quadbarrelhammer": {
+"glass": [],
+"light": [
+"green tritium dots: two rear, one front"
+],
+"left": []
+},
+"w73_rotaryshellslinger": {
+"glass": [
+"amber glass boss in the drum medallions"
+],
+"light": [
+"two green tritium dots on the rear sight"
+],
+"left": [
+"amber on brass reads weakly as glass"
+]
+},
+"w74_trenchsweeper": {
+"glass": [
+"amber glass bead on the shroud"
+],
+"light": [],
+"left": [
+"old brass and wood design: no light"
+]
+},
+"w75_whirlwindminigun": {
+"glass": [],
+"light": [
+"green and amber status lamps, both sides"
+],
+"left": []
+},
+"w76_vulcancompact": {
+"glass": [],
+"light": [
+"two green tritium dots on the rear sight",
+"green and amber status lamps, both sides"
+],
+"left": []
+},
+"w77_pintleheavymg": {
+"glass": [],
+"light": [
+"green tritium dots: two rear, one front"
+],
+"left": []
+},
+"w78_tripodgatling": {
+"glass": [
+"amber oil sight glass in the brass jacket, both sides"
+],
+"light": [],
+"left": [
+"old brass and wood design: no light"
+]
+},
+"w79_scrapchaingun": {
+"glass": [
+"framed pane over the feed opening"
+],
+"light": [
+"breathing red jewel lamp, both sides"
+],
+"left": []
+},
+"w80_supportsquadgun": {
+"glass": [],
+"light": [
+"green tritium dots: two rear, one front"
+],
+"left": []
+},
+"w81_bunkerbusterhmg": {
+"glass": [],
+"light": [
+"green tritium dots: two rear, one front"
+],
+"left": []
+},
+"w82_riotrotary": {
+"glass": [],
+"light": [
+"cyan indicator in the receiver slot",
+"two green tritium dots on the rear sight"
+],
+"left": []
+},
+"w83_alleysmg": {
+"glass": [],
+"light": [
+"green tritium dots: two rear, one front"
+],
+"left": []
+},
+"w84_courierpdw": {
+"glass": [],
+"light": [
+"two green tritium dots on the rear sight"
+],
+"left": [
+"front dot dropped: hidden behind the rail"
+]
+},
+"w85_mobdrumsmg": {
+"glass": [],
+"light": [],
+"left": [
+"nothing belongs: old wooden design, no housing or front sight; file unchanged"
+]
+},
+"w86_ravensuppressedsmg": {
+"glass": [
+"red coated front lens, clear rear pane"
+],
+"light": [
+"red dot"
+],
+"left": []
+},
+"w87_dustersmg": {
+"glass": [],
+"light": [
+"one amber dot on the front sight"
+],
+"left": []
+},
+"w88_hawkeyemicrosmg": {
+"glass": [],
+"light": [
+"amber tritium dots: two rear, one front"
+],
+"left": []
+},
+"w89_urbancobrapdw": {
+"glass": [
+"weapon light glass and mirror bowl",
+"violet sensor lens in the side port, both sides"
+],
+"light": [
+"warm white emitter",
+"two green tritium dots on the rear sight"
+],
+"left": []
+},
+"w90_fieldmastertrenchsmg": {
+"glass": [],
+"light": [],
+"left": [
+"nothing belongs: old wooden design; file unchanged"
+]
+},
+"w91_sentinelbattlerifle": {
+"glass": [
+"front: hooded coated objective; rear: eyepiece pane over cross hairs (violet)"
+],
+"light": [
+"lit red reticle in the eyepiece",
+"green dot on the front post"
+],
+"left": []
+},
+"w92_skyfallcarbine": {
+"glass": [
+"holographic sight hood opened, two coated panes to look through"
+],
+"light": [
+"floating red ring-and-dot reticle"
+],
+"left": []
+},
+"w93_tankhunteratlauncher": {
+"glass": [
+"small coated lens front and rear in the sight block"
+],
+"light": [
+"lit red reticle",
+"breathing green ready lamp, both sides"
+],
+"left": []
+},
+"w94_pyreflamethrower": {
+"glass": [
+"glass pressure gauge, both sides",
+"fuel sight window, both sides"
+],
+"light": [
+"blue flickering pilot flame",
+"main flame now flickers",
+"amber fuel glow"
+],
+"left": []
+},
+"w96_thumpergrenadelauncher": {
+"glass": [],
+"light": [
+"green tritium dots: two rear, one front"
+],
+"left": []
+},
+"w97_boomstickdmr": {
+"glass": [
+"front: hooded coated objective; rear: eyepiece pane over cross hairs (blue)"
+],
+"light": [
+"lit red reticle in the eyepiece"
+],
+"left": []
+},
+"w98_hexpumplauncher": {
+"glass": [],
+"light": [
+"amber indicator on the receiver",
+"two green tritium dots on the rear sight"
+],
+"left": []
+},
+"w99_hunterlongshot": {
+"glass": [
+"front: hooded coated objective; rear: eyepiece pane over cross hairs (violet)"
+],
+"light": [
+"lit red reticle in the eyepiece"
+],
+"left": []
+},
+"w100_pioneerlonggun": {
+"glass": [
+"garnet in the lock plate scroll, both sides"
+],
+"light": [],
+"left": [
+"old wooden design: no light"
+]
+},
+"v085_dominionbattlecruiser": {
+"glass": [
+"glazed bridge tier: floor, roof, posts, clear panes, lit room, screens, consoles"
+],
+"light": [
+"deck rows of small warm windows, about 30 % dark",
+"amber slots in the edge plates",
+"engine bells: dim wall, vanes, hot ring and plug",
+"red/green navigation lights, strobe, stern light",
+"blinking mast beacons",
+"belly lamps with the plates near them lit"
+],
+"left": [
+"no hangar bay: there is no opening in the hull"
+]
+},
+"v086_arkofhelios": {
+"glass": [
+"glazed bridge tier: floor, roof, posts, clear panes, lit room, screens, consoles",
+"domed lens over the bow collector"
+],
+"light": [
+"deck rows of small warm windows, about 30 % dark",
+"gold slots",
+"breathing collector core",
+"engine bells: dim wall, vanes, hot ring and plug",
+"red/green navigation lights, strobe",
+"blinking mast beacons",
+"belly lamps with the plates near them lit"
+],
+"left": []
+},
+"v087_hammerheaddreadnought": {
+"glass": [
+"glazed bridge tier: floor, roof, posts, clear panes, lit room, screens, consoles",
+"lens on the spinal gun"
+],
+"light": [
+"deck rows of small warm windows, about 30 % dark",
+"red slots",
+"engine bells: dim wall, vanes, hot ring and plug",
+"red/green navigation lights, strobe, stern light",
+"blinking mast beacons",
+"belly lamps with the plates near them lit"
+],
+"left": []
+},
+"v088_shardcarrier": {
+"glass": [
+"glazed bridge tier: floor, roof, posts, clear panes, lit room, screens, consoles",
+"forward conn as a glasshouse in place of the black slab"
+],
+"light": [
+"both hangar pods lit inside",
+"stern launch trench lit",
+"deck rows of small warm windows, about 30 % dark",
+"blue slots",
+"engine bells: dim wall, vanes, hot ring and plug",
+"red/green navigation lights, strobe, stern light",
+"blinking mast beacons",
+"belly lamps with the plates near them lit"
+],
+"left": []
+},
+"v089_biomechhiveship": {
+"glass": [
+"10 large brood sacs: wet membrane, glowing sac, curled embryo",
+"42 small cells as wet glass",
+"10 wet eyes"
+],
+"light": [
+"green light in the cracks of the flesh",
+"hot drive throats",
+"breathing light"
+],
+"left": [
+"no navigation lights: living ship"
+]
+},
+"v090_spearoforion": {
+"glass": [
+"opaque blue bridge panes now clear, with desk, seats, screens"
+],
+"light": [
+"warm windows, few because plates are narrow",
+"blue slots",
+"engine bells: dim wall, vanes, hot ring and plug",
+"red/green navigation lights, strobe",
+"blinking mast beacons",
+"belly lamps with the plates near them lit"
+],
+"left": [
+"fewest windows of the capital ships (97)"
+]
+},
+"v091_titanfortressship": {
+"glass": [
+"two glazed citadel tiers"
+],
+"light": [
+"deck rows of small warm windows, about 30 % dark",
+"amber slots",
+"bow gate faintly lit",
+"drive and lift bells with depth",
+"red/green navigation lights, strobe, stern light",
+"blinking mast beacons",
+"belly lamps with the plates near them lit"
+],
+"left": []
+},
+"v092_crimsoncorsaircruiser": {
+"glass": [
+"glazed wheelhouse",
+"glass lanterns along the side"
+],
+"light": [
+"lamplit portholes",
+"flickering lanterns",
+"engine bells: dim wall, vanes, hot ring and plug",
+"red/green navigation lights, strobe",
+"blinking mast beacons",
+"belly lamps with the plates near them lit"
+],
+"left": []
+},
+"v093_aegiscommandship": {
+"glass": [
+"glass gallery ring under the dome",
+"glass over the lift ring"
+],
+"light": [
+"command ring with teal screens",
+"deck rows of small warm windows, about 30 % dark",
+"breathing lift ring",
+"engine bells: dim wall, vanes, hot ring and plug",
+"red/green navigation lights, strobe, stern light",
+"blinking mast beacons",
+"belly lamps with the plates near them lit"
+],
+"left": [
+"gallery slightly milky by day"
+]
+},
+"v094_obsidiandagger": {
+"glass": [
+"low violet-glass flight deck"
+],
+"light": [
+"breathing violet seams",
+"narrow pale windows",
+"engine bells: dim wall, vanes, hot ring and plug",
+"red/green navigation lights, strobe",
+"belly lamps with the plates near them lit"
+],
+"left": []
+},
+"v095_leviathanfreighter": {
+"glass": [
+"two glazed pilot tiers"
+],
+"light": [
+"deck rows of small warm windows, about 30 % dark",
+"work lamps lighting the container stacks",
+"six bells incl. nacelles (on their bones)",
+"red/green navigation lights, strobe, stern light",
+"blinking mast beacons",
+"belly lamps with the plates near them lit"
+],
+"left": [
+"at night the containers look a little wood-like: the hull texture shows"
+]
+},
+"v096_crystalcathedral": {
+"glass": [
+"all crystals as solid gem glass"
+],
+"light": [
+"light inside each facet, brightest at the root, breathing",
+"warm lancet windows",
+"engine bells: dim wall, vanes, hot ring and plug",
+"navigation and stern lights",
+"belly lamps with the plates near them lit"
+],
+"left": [
+"crystals stay pale against a bright backdrop"
+]
+},
+"v097_ironcladharbinger": {
+"glass": [
+"glazed bridge tier: floor, roof, posts, clear panes, lit room, screens, consoles",
+"four bow searchlights behind glass"
+],
+"light": [
+"deck rows of small warm windows, about 30 % dark",
+"amber slots",
+"engine bells: dim wall, vanes, hot ring and plug",
+"red/green navigation lights, strobe, stern light",
+"blinking mast beacons",
+"belly lamps with the plates near them lit"
+],
+"left": []
+},
+"v098_solarlancecruiser": {
+"glass": [
+"glazed brow in place of three opaque panels",
+"lens over the lance"
+],
+"light": [
+"deck rows of small warm windows, about 30 % dark",
+"gold slots",
+"breathing lance core",
+"red/green wing-tip lights",
+"engine bells: dim wall, vanes, hot ring and plug",
+"red/green navigation lights, strobe",
+"blinking mast beacons",
+"belly lamps with the plates near them lit"
+],
+"left": []
+},
+"v099_gargantuasiegeship": {
+"glass": [
+"glazed bridge tier: floor, roof, posts, clear panes, lit room, screens, consoles",
+"glass dome over the furnace eye"
+],
+"light": [
+"breathing eye with iris blades and hot core",
+"deck rows of small warm windows, about 30 % dark",
+"red slots",
+"engine bells: dim wall, vanes, hot ring and plug",
+"red/green navigation lights, strobe",
+"blinking mast beacons",
+"belly lamps with the plates near them lit"
+],
+"left": [
+"belly: fewer lamps, those under the feet were left out"
+]
+},
+"v100_wraithship": {
+"glass": [
+"4 slanted wet eyes",
+"glass over the pods"
+],
+"light": [
+"brighter breathing veins in the membranes",
+"engine bells: dim wall, vanes, hot ring and plug",
+"breathing belly strips"
+],
+"left": [
+"no windows or navigation lights: living ship"
+]
+},
+"v048_crabskirmisher": {
+"glass": [
+"wet corneas",
+"6 glass sensor beads"
+],
+"light": [
+"breathing belly and wing slots",
+"lit belly plates",
+"engine bells: dim wall, vanes, hot ring and plug"
+],
+"left": [
+"eyes are small, they only read close up"
+]
+},
+"v049_pylonwasp": {
+"glass": [
+"clear canopy: panel, screens, consoles, stick, seat"
+],
+"light": [
+"wing pod navigation lights",
+"fin strobes",
+"landing lamp",
+"formation strips",
+"engine bells: dim wall, vanes, hot ring and plug"
+],
+"left": []
+},
+"v060_hivedronefighter": {
+"glass": [
+"coated lens over the eye with slit pupil",
+"wet glass over gills, brow and belly cores"
+],
+"light": [
+"breathing light",
+"lit belly plates"
+],
+"left": []
+},
+"v001_ironwarden": {
+"glass": [
+"coated periscopes round the hatches",
+"coated sights",
+"clear headlamp domes"
+],
+"light": [
+"headlamp bulbs",
+"red and amber tail lamps"
+],
+"left": []
+},
+"v002_ridgeback": {
+"glass": [
+"coated periscopes round the hatches",
+"coated sights",
+"clear headlamp domes"
+],
+"light": [
+"headlamp bulbs",
+"red and amber tail lamps"
+],
+"left": []
+},
+"v003_steelhound": {
+"glass": [
+"coated periscopes round the hatches",
+"clear headlamp domes"
+],
+"light": [
+"headlamp bulbs",
+"red and amber tail lamps"
+],
+"left": [
+"driver's visor stays a closed steel flap"
+]
+},
+"v017_thunderhawk": {
+"glass": [
+"six real panes over cut openings",
+"headlamp domes",
+"red tail lenses"
+],
+"light": [
+"headlamp bulbs",
+"indicators",
+"tail lamps",
+"gauges and radio"
+],
+"left": []
+},
+"v026_mammothvan": {
+"glass": [
+"windscreen, door, quarter and rear panes over a fitted interior",
+"roof lamp glasses"
+],
+"light": [
+"headlamps, fog and roof lamps",
+"tail clusters",
+"dash and cabin lamp"
+],
+"left": [
+"dark notches in the scanned cowl under the windscreen"
+]
+},
+"v031_falconfline": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp",
+"engine core and flame rings",
+"formation strips"
+],
+"left": []
+},
+"v032_razorstrike": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp",
+"engine core and flame rings",
+"formation strips"
+],
+"left": []
+},
+"v033_nightglidebomber": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"strobe on the back",
+"landing lamp"
+],
+"left": []
+},
+"v034_titanheavybomber": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp"
+],
+"left": []
+},
+"v035_hogbackattack": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp",
+"engine core and flame rings"
+],
+"left": []
+},
+"v036_skylancevtol": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp",
+"engine core and flame rings"
+],
+"left": []
+},
+"v037_phantomwraith": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp",
+"engine core and flame rings",
+"formation strips"
+],
+"left": [
+"old wing-tip lamps had red and green on the wrong sides: replaced"
+]
+},
+"v038_mirageinterceptor": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp",
+"engine core and flame rings"
+],
+"left": []
+},
+"v039_stormcrownaval": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp",
+"engine core and flame rings"
+],
+"left": []
+},
+"v040_warhawktwinboom": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp",
+"engine core and flame rings"
+],
+"left": []
+},
+"v041_silverarrow": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp"
+],
+"left": []
+},
+"v042_vanguardtiltrotor": {
+"glass": [
+"seven flight-deck and twelve cabin panes over one lined interior with crew and benches"
+],
+"light": [
+"red and green nacelle lamps",
+"fin-tip lamps",
+"landing lamp",
+"instruments",
+"warm cabin"
+],
+"left": []
+},
+"v043_cobragunshipjet": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp",
+"engine core and flame rings"
+],
+"left": []
+},
+"v044_aurorahypersonic": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp",
+"engine core and flame rings"
+],
+"left": [
+"middle nozzle stays dark: its core sits behind the fairing"
+]
+},
+"v045_wasplightstrike": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp",
+"engine core and flame rings"
+],
+"left": []
+},
+"v046_starling": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp"
+],
+"left": []
+},
+"v047_voidneedle": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp"
+],
+"left": []
+},
+"v050_marauderbrute": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"strobe on the back",
+"six warm cabin windows",
+"four headlamps"
+],
+"left": [
+"existing engine glow kept"
+]
+},
+"v052_crystaldart": {
+"glass": [
+"all crystals are amethyst gem glass"
+],
+"light": [
+"slow breathing light inside each large crystal"
+],
+"left": [
+"no pilot: the great canopy crystal stays a solid gem"
+]
+},
+"v053_bomberhammer": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"strobe on the back",
+"landing lamp"
+],
+"left": []
+},
+"v054_scoutpebble": {
+"glass": [
+"big front window over a furnished cabin with a pilot",
+"clear sensor dome"
+],
+"light": [
+"screens, console and ceiling lamp",
+"breathing scanner lamp",
+"red and green side lamps"
+],
+"left": []
+},
+"v055_deltashrike": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp",
+"engine core and flame rings"
+],
+"left": []
+},
+"v056_twinhullcobra": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"strobe on the back",
+"landing lamp"
+],
+"left": []
+},
+"v057_gravitylancer": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"landing lamp"
+],
+"left": [
+"canopy is only 0.4 m wide, so the crew figure is small"
+]
+},
+"v058_ghostraptor": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right"
+],
+"left": []
+},
+"v059_saberwing": {
+"glass": [
+"hull opened under the canopy; canopy is clear or tinted glass over a tub, seat, helmeted crew and panel with head-up glass"
+],
+"light": [
+"lit instruments and screens",
+"navigation lamps: red left (+X), green right",
+"fin-tip lamps",
+"strobe on the back",
+"landing lamp",
+"engine core and flame rings"
+],
+"left": [
+"burner rings sit deep in the nozzles and show only from straight behind"
+]
+},
+"v062_harborguard": {
+"glass": [
+"fourteen wheelhouse panes over a fitted interior",
+"searchlight glasses",
+"blue bar cover"
+],
+"light": [
+"helm and chart screens",
+"ceiling lamps",
+"searchlights",
+"pulsing blue bar",
+"red, green, stern and mast lamps"
+],
+"left": [
+"front window frames sit slightly behind the hull corners"
+]
+},
+"v068_riverraider": {
+"glass": [
+"the black band is now a ring of tinted glass round a fitted cabin",
+"bow and tail lamp covers"
+],
+"light": [
+"helm screens",
+"cabin lamp",
+"bow lamps and searchlights",
+"tail lamps",
+"red, green and mast lamps"
+],
+"left": []
+},
+"v070_tugmaster": {
+"glass": [
+"thirteen wheelhouse panes over a fitted interior",
+"domed portholes",
+"searchlight glasses"
+],
+"light": [
+"helm screens",
+"warm wheelhouse and portholes, two dark",
+"searchlights",
+"red, green, mast and stern lamps"
+],
+"left": [
+"small red specks painted near the windows were already there"
+]
+}
+}

@@ -1,0 +1,13 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes')
+from _propsb import *
+m = Model('w62_skirmisherdualstack')
+body(m, prims=[0, 1], sub=[[(-.032, .343), (.022, .343), (.027, .322), (.019, .3135), (-.022, .3135), (-.0365, .331)], rect(.134, .2, .2, .5)], open_=.0012, n=3, W=[(None, .0132, .004), (rect(-.15, .2, -.055, .358), .0162, .010), (rect(-.05, .29, .036, .346), .0064, .003), (rect(-.15, .3655, .15, .396), .0152, .0035), (rect(-.15, .396, .15, .42), .0055, .0015)], top=(.440, 5.5), topmin=.38, front=endv(art(112, 104, 75, 82), .0152, .371, .027, .008), rear=endv(art(113, 113, 90, 113, True), .0162, .32, .085, .06), nrm=.35, lum=.05, rough=.5, metal=.3, tris=18000, soft=2)
+only_flash(m)
+barrel(m, .3785, .126, .1392, .0068, bore=.66, segs=28) if 0 else barrel(m, .3785, .126, .1392, .0068, bore=.66)
+trigger(m, [(-.022, .345), (-.0255, .334), (-.018, .325), (-.008, .3185)], color=(.02, .02, .022))
+sights(m, -.119, .122, top=.3955, h=.0048)
+for z, y in ((0, .357), (-.103, .336)): screw(m, y, z, .0021)
+m.box([.0155, .3845, 0], [.0012, .0125, .036], bev=.0004, bone='weapon', color=(.2, .205, .21), rough=.3, metal=.9)
+m.box([0, .2425, -.097], [.031, .0055, .058], bev=.0018, bone='weapon', color=(.075, .08, .05), rough=.6, metal=.1)
+flash_at(m, .381, .03, .7)
+m.save()

@@ -1,0 +1,13 @@
+// node slim_cli.mjs in.glb out.glb ['{"level":"close",...}']      used by reduce.py glb / batch
+import fs from 'fs'; import os from 'os'; import path from 'path'; import { spawnSync } from 'child_process'; import { createRequire } from 'module'; import { slim } from './slim.mjs'; import { nodePool } from './pool.mjs'; import { Glb } from './glb.mjs'; import { packer } from './pack.mjs';
+const HERE = path.dirname(new URL(import.meta.url).pathname), py = (mode, input) => { const r = spawnSync('python3', ['-I', path.join(HERE, 'imgcodec.py'), ...mode], { input, maxBuffer: 1 << 30 }); if (r.status) throw new Error('image: ' + r.stderr.toString().slice(-300)); return r.stdout; };
+export const env = { debug: !!process.env.DEBUG,
+  say: s => console.log(s), draco: async () => createRequire(import.meta.url)('./vendor/draco_decoder_gltf.cjs')({ wasmBinary: fs.readFileSync(path.join(HERE, 'vendor/draco_decoder_gltf.wasm')) }),
+  decode: async (b, mime, cap) => { const r = py(['decode', String(cap)], b), w = r.readUInt32LE(0), h = r.readUInt32LE(4); return { w, h, rgb: new Uint8Array(r.buffer, r.byteOffset + 8, w * h * 3) }; },
+  encode: async (rgb, w, h, small) => ({ data: new Uint8Array(py(['encode', w, h, small ? 'webp' : 'png'].map(String), Buffer.from(rgb.buffer, rgb.byteOffset, rgb.length))), mime: small ? 'image/webp' : 'image/png' }),
+};
+if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1]))) {
+  if (process.argv[2] === '--unpack' || process.argv[2] === '--pack') { const [, , how, a, b] = process.argv, g = await Glb.open(new Uint8Array(fs.readFileSync(a)), env); fs.writeFileSync(b, g.write(how === '--pack' ? await packer() : undefined)); process.exit(0); }
+  const [, , src, dst, o] = process.argv, opt = o ? JSON.parse(o) : {}, n = opt.cores || Math.min(8, os.cpus().length); if (n > 1) env.pool = () => nodePool(n);
+  try { const r = await slim(new Uint8Array(fs.readFileSync(src)), opt, env); fs.writeFileSync(dst, r.bytes); fs.writeFileSync(dst.replace(/\.glb$/i, '') + '_reduce.json', JSON.stringify({ source: path.basename(src), ...r.report }, null, 1)); const t = r.report.triangles, f = x => x.toLocaleString('en'); console.log(`${f(t[0])} -> ${f(t[2])} triangles (-${(100 - 100 * t[2] / t[0]).toFixed(1)} %), ${r.report.mb[0]} -> ${r.report.mb[1]} MB, surface moved at most ${(100 * r.report.moved).toFixed(3)} % of the size (99 %), ${r.report.seconds} s`); r.report.notes.forEach(x => console.log('note:', x)); process.exit(0); } catch (e) { console.error(process.env.DEBUG ? e.stack : 'could not slim ' + path.basename(src) + ': ' + e.message); process.exit(1); }
+}

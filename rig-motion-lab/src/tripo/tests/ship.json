@@ -1,0 +1,1 @@
+{"id":"t10_ship","name":"Test ship","kind":"rigid","origin":"centre","size":{"axis":"length","metres":12},"fx":"auto","parts":[],"bones":[{"name":"root","head":[0,0,0]}]}

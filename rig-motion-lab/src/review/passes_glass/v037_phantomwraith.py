@@ -1,0 +1,12 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes_glass')
+from _vehicles_kit import *
+m = Veh('v037_phantomwraith')
+m.gone([166, 167])
+m.canopy([17], e=.9, tint=(.62, .5, .3), helmet=(.03, .03, .033), suit=(.02, .021, .024), inset=.17, nmin=-.95)
+m.navs()
+m.fintip()
+m.beacon(0)
+m.landing(1.5)
+m.strip(1, 2.2, 3.4, 3.6, col=(1, .5, .1), strength=.6)
+m.burner([1.14, 3.28, -7.02], .42, mirror=True)
+m.save()

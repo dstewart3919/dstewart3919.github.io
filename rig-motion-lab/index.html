@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Rig &amp; Motion Lab</title>
+<meta name="claude:search" content="A 3D model viewer and workshop. Browse a library of 3D models (creatures, mechs, guns, blades, aircraft, spaceships, vehicles, statues) by group, picture or search, play their animation clips, change shader skins, texture maps and lighting, open glTF files, and generate, rig and animate models. Dark interface with the 3D view filling the page.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -23,14 +24,46 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;background:var(--ink);color:var(--bone);font-family:var(--font-ui);font-size:15px;overflow:hidden;overscroll-behavior:none}
 #app{position:relative;height:100%;display:flex;flex-direction:column}
-#stage{position:relative;flex:1 1 auto;min-height:0}
+#stage{position:relative;flex:1 1 auto;min-height:0;min-width:0}
 canvas#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
 #hud{position:absolute;left:12px;top:10px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
 #title{display:flex;flex-direction:column;gap:2px;text-shadow:0 1px 6px rgba(0,0,0,.7)}
 #title b{font-weight:600;font-size:17px;letter-spacing:.02em;min-width:9ch}
-#title .cyc{display:flex;align-items:center;gap:8px;pointer-events:auto}
+#title .cyc{display:flex;align-items:stretch;gap:6px;pointer-events:auto}
+#browse{flex:1;min-width:0;min-height:44px;padding:4px 10px;text-shadow:none}
+#title #browse>span{display:flex;flex-direction:column;min-width:0;opacity:1;font:inherit;text-align:left}
+#title #browse #mcount{opacity:1;color:var(--dim)}
+#browse b,#browse #mcount{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#browse i{font-style:normal;color:var(--amber);font-size:15px}
+/* the library: covers the phone, a column beside the view on wide screens */
+#lib{position:absolute;inset:0;z-index:30;background:var(--ink);display:flex;flex-direction:column}
+#lib header{display:flex;gap:8px;padding:10px 12px 8px}
+#libq{flex:1;min-width:0;min-height:44px;background:var(--ink-2);border:1px solid var(--line);border-radius:5px;color:var(--bone);font:500 16px var(--font-ui);padding:6px 12px}
+#libq::placeholder{color:var(--dim)}
+#lib header .btn{min-height:44px;padding:8px 16px}
+.librow{display:flex;gap:6px;overflow-x:auto;padding:0 12px 8px;flex:none;scrollbar-width:none;position:relative}
+.librow::-webkit-scrollbar{display:none}
+.librow .chip{flex:none;min-height:40px;white-space:nowrap}
+.librow.sub .chip{min-height:36px;padding:6px 10px;font-size:13px;background:none}
+.librow.sub .chip[aria-pressed="true"]{background:#221b0c}
+#libbody{flex:1;overflow-y:auto;padding:6px 12px 28px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:18px;overscroll-behavior:contain}
+.shelf{display:flex;flex-direction:column;gap:8px;content-visibility:auto;contain-intrinsic-size:auto 600px}
+.shelf h3{padding-top:6px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:8px}
+.card{position:relative;min-width:0}
+.card .open{width:100%;height:100%;display:flex;flex-direction:column;gap:3px;background:var(--ink-2);border:1px solid var(--line);border-radius:7px;padding:0 0 7px;color:var(--bone);font:500 13.5px/1.2 var(--font-ui);text-align:left;cursor:pointer;overflow:hidden}
+.card .face{display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:4/3;background:#34393c no-repeat;color:var(--dim);font-size:26px;margin-bottom:4px}
+.card .nm{padding:0 8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card small{padding:0 8px;margin-top:auto;font:10.5px var(--font-mono);color:var(--dim)}
+.card.now .open{border-color:var(--amber);box-shadow:0 0 0 1px var(--amber)}.card.now .nm{color:var(--amber)}
+.card .star{position:absolute;right:0;top:0;width:44px;height:44px;background:none;border:0;color:var(--bone);font-size:20px;line-height:1;cursor:pointer;text-shadow:0 0 4px #000,0 0 2px #000}
+.card .star[aria-pressed="true"]{color:var(--amber)}
+@media (min-width:900px){.cards{grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:10px}}
+.tile .nm{font-weight:600;font-size:15px}
+#models{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;position:relative}
+#models .card{flex:0 0 132px}
 .arrow{min-width:34px;justify-content:center!important;font-size:19px!important;line-height:1;padding:2px 8px!important}
-#mcount{white-space:nowrap;font-family:var(--font-mono);font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+#mcount{font-family:var(--font-mono);font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
 canvas#gl{transition:opacity .18s}
 canvas#gl.swap{opacity:0}
 #title span{font-family:var(--font-mono);font-size:11px;color:var(--bone);opacity:.8;font-variant-numeric:tabular-nums}
@@ -99,11 +132,29 @@ input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;bac
 button:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
 .inline{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.thumbs figure{margin:0;display:flex;flex-direction:column;gap:4px}.thumbs img{width:100%;aspect-ratio:1;border:1px solid var(--line);border-radius:4px;display:block;background:var(--ink-2)}.thumbs figcaption{font:500 10px var(--font-mono);color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
+#slimbox{position:fixed;left:0;right:0;bottom:0;z-index:20;max-height:46vh;overflow-y:auto;background:var(--ink);border-top:1px solid var(--line);padding:12px 16px 16px;display:flex;flex-direction:column;gap:10px;font-size:14px;color:var(--bone)}
+@media (min-width:900px){#slimbox{left:16px;right:auto;bottom:64px;width:430px;max-height:70vh;border:1px solid var(--line);border-radius:8px}}
+
+#clips .chip.ontop{border-color:var(--amber);box-shadow:inset 0 -2px 0 var(--amber)}
+#pace-o{white-space:nowrap}
+#livechips .chip[hidden],#pacerow[hidden]{display:none}
+#slimbox[hidden]{display:none}#slimbox b{font-weight:600}#slimbox .top{display:flex;justify-content:space-between;align-items:center;gap:8px}#slimbox .top button{min-height:32px}
+#slimbox .row{grid-template-columns:92px 1fr}#slimbox .row span:empty{display:none}
+#slimcmp{position:absolute;inset:0;pointer-events:none;z-index:4}#slimcmp[hidden]{display:none}#slimcmp canvas{position:absolute;inset:0;width:100%;height:100%}
+#slimcmp .bar{position:absolute;top:0;bottom:0;width:44px;margin-left:-22px;pointer-events:auto;cursor:ew-resize;touch-action:none;background:none;border:0;padding:0}
+#slimcmp .bar::before{content:"";position:absolute;left:21px;top:0;bottom:0;width:2px;background:var(--amber)}#slimcmp .bar::after{content:"‹ ›";position:absolute;left:4px;top:42%;width:36px;height:36px;border-radius:50%;background:var(--amber);color:var(--ink);font:600 15px/36px var(--font-ui);text-align:center}
+#slimcmp span{position:absolute;top:96px;font:600 12px var(--font-ui);background:rgba(13,17,14,.8);padding:4px 8px;border-radius:4px;color:var(--bone)}#slimcmp .l{left:10px}#slimcmp .r{right:10px}
 .note{color:var(--dim);font-size:13px;line-height:1.4;max-width:60ch;margin:0}
 @media (min-width:900px){
   #app{flex-direction:row}
   #panel{height:auto!important;max-height:none;width:340px;border-top:0;border-left:1px solid var(--line)}
   #collapse{display:none}
+  #title{width:min(400px,46%)}
+  #lib{position:static;order:-1;flex:none;width:clamp(300px,32vw,480px);min-width:0;border-right:1px solid var(--line)}
+}
+@media (max-width:899px){
+  #hud{flex-direction:column;align-items:stretch;gap:6px}
+  #views{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none;margin:0 -12px;padding:0 12px}#views::-webkit-scrollbar{display:none}#views .chip{flex:none}
 }
 </style>
 </head>
@@ -112,7 +163,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-
   <div id="stage">
     <canvas id="gl" tabindex="0" aria-label="3D model view. Drag to orbit, pinch or scroll to zoom."></canvas>
     <div id="hud">
-      <div id="title"><div class="cyc"><button class="chip mini arrow" id="prev" aria-label="Previous model">‹</button><b id="mname">Loading…</b><button class="chip mini arrow" id="next" aria-label="Next model">›</button><span id="mcount"></span></div><span id="stats">loading…</span></div>
+      <div id="title"><div class="cyc"><button class="chip mini arrow" id="prev" aria-label="Previous model">‹</button><button class="chip mini" id="browse" aria-haspopup="dialog" aria-expanded="false" title="Open the model library ( / )"><span><b id="mname">Loading…</b><span id="mcount"></span></span><i aria-hidden="true">▾</i></button><button class="chip mini arrow" id="next" aria-label="Next model">›</button></div><span id="stats">loading…</span></div>
       <div id="views">
         <button class="chip mini" data-view="34">3/4</button>
         <button class="chip mini" data-view="side">Side</button>
@@ -147,6 +198,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-
       <button role="tab" data-tab="model" aria-selected="false">Model</button>
     </div>
     <div class="pane on" id="p-anim">
+      <div class="sec" id="live"><h3>Live</h3>
+        <div class="row" id="pacerow" hidden><label for="pace">Pace</label><input type="range" id="pace" min="0" max="1" step="0.01" value="0"><output id="pace-o">off</output></div>
+        <div class="inline" id="livechips"></div>
+        <div id="arms" hidden></div></div>
       <div class="sec"><h3>Clips</h3><div class="grid" id="clips"></div></div>
       <div class="sec">
         <div class="row"><label for="speed">Speed</label><input type="range" id="speed" min="0.1" max="2" step="0.05" value="1"><output id="speed-o">1.00×</output></div>
@@ -188,16 +243,18 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-
       </div>
     </div>
     <div class="pane" id="p-model">
-      <div class="sec"><h3>Models</h3>
-        <div class="grid" id="models"></div>
+      <div class="sec"><div class="inline"><button class="btn primary" id="browse2">Browse the library</button></div>
+        <h3 id="morehead">Models</h3>
+        <div id="models"></div>
         <div class="inline">
           <button class="chip" id="cycle" aria-pressed="false">Auto-cycle</button>
           <button class="btn" id="open">Open .glb / .gltf…</button>
+          <button class="btn" id="slim">Slim this model…</button>
         </div>
         <input type="file" id="file" accept=".glb,.gltf,.bin,image/*" multiple hidden>
-        <p class="note">Step through models with ‹ › above the view or the [ and ] keys. Auto-cycle moves to the next model every 20 seconds. Files you open join the cycle. Loads glTF 2.0 with skinning, animation clips and PBR textures; models without UVs get tri-planar mapping. You can also drop a file on the view.</p>
+        <p class="note">Tap the model's name for the library. ‹ › (or the [ and ] keys) and Auto-cycle step through the group you chose there. Files you open are under My models. Loads glTF 2.0 with skinning, animation clips and PBR textures; models without UVs get tri-planar mapping. Heavy AI models (Tripo and the like) can be made light with Slim, here on your device. You can also drop a file on the view.</p>
       </div>
-      <div class="sec"><h3>About this specimen</h3>
+      <div class="sec"><h3 id="fullname">About this specimen</h3>
         <p class="note" id="about"></p>
       </div>
     </div>
@@ -217,13 +274,14 @@ layout(location=5) in vec4 a_weights;
 layout(location=6) in vec4 a_detail;
 layout(location=7) in float a_fold;
 layout(location=8) in vec4 a_region;
+layout(location=9) in vec2 a_uv1;
 uniform mat4 u_viewProj, u_model, u_lightVP;
 uniform float u_selJoint;
 out float v_heat;
 uniform sampler2D u_bones;
-uniform float u_skinned, u_inflate, u_objScale;
+uniform float u_skinned, u_inflate, u_objScale, u_dq;
 out vec3 v_wpos, v_wnrm, v_opos, v_onrm, v_dbg;
-out vec2 v_uv; out vec4 v_col, v_detail, v_lpos, v_region; out float v_fold;
+out vec2 v_uv, v_uv1; out vec4 v_col, v_detail, v_lpos, v_region; out float v_fold;
 out vec3 v_m0, v_m1, v_m2;
 mat4 bone(float j){ int y=int(j+0.5);
   return mat4(texelFetch(u_bones,ivec2(0,y),0),texelFetch(u_bones,ivec2(1,y),0),texelFetch(u_bones,ivec2(2,y),0),texelFetch(u_bones,ivec2(3,y),0)); }
@@ -234,6 +292,12 @@ void main(){
   if(u_skinned>0.5){
     vec4 w=a_weights; float s=w.x+w.y+w.z+w.w; if(s<1e-4){ w=vec4(1,0,0,0); s=1.0; } w/=s;
     m=u_model*(w.x*bone(a_joints.x)+w.y*bone(a_joints.y)+w.z*bone(a_joints.z)+w.w*bone(a_joints.w));
+    if(u_dq>0.0){                                                       // soft bodies: turns are blended as turns, so elbows keep their girth and wrists do not wring
+      vec4 r=vec4(0.0),d=vec4(0.0),r0=texelFetch(u_bones,ivec2(4,int(a_joints.x+0.5)),0);
+      for(int i=0;i<4;i++){ if(w[i]<=0.0) continue; int y=int(a_joints[i]+0.5); vec4 q=texelFetch(u_bones,ivec2(4,y),0),e=texelFetch(u_bones,ivec2(5,y),0); float k=dot(q,r0)<0.0?-w[i]:w[i]; r+=k*q; d+=k*e; }
+      float l=1.0/length(r); r*=l; d*=l; d-=r*dot(r,d); vec3 t=2.0*(r.w*d.xyz-d.w*r.xyz+cross(r.xyz,d.xyz)); float x=r.x,y=r.y,z=r.z,q=r.w;
+      mat4 D=mat4(1.0-2.0*(y*y+z*z),2.0*(x*y+z*q),2.0*(x*z-y*q),0.0, 2.0*(x*y-z*q),1.0-2.0*(x*x+z*z),2.0*(y*z+x*q),0.0, 2.0*(x*z+y*q),2.0*(y*z-x*q),1.0-2.0*(x*x+y*y),0.0, t,1.0);
+      mat4 B=(w.x*bone(a_joints.x)+w.y*bone(a_joints.y)+w.z*bone(a_joints.z)+w.w*bone(a_joints.w)); m=u_model*(B*(1.0-u_dq)+D*u_dq); }
     v_dbg=w.x*hcol(a_joints.x)+w.y*hcol(a_joints.y)+w.z*hcol(a_joints.z)+w.w*hcol(a_joints.w);
     v_heat=dot(w,vec4(step(abs(a_joints.x-u_selJoint),0.5),step(abs(a_joints.y-u_selJoint),0.5),step(abs(a_joints.z-u_selJoint),0.5),step(abs(a_joints.w-u_selJoint),0.5)));
   }
@@ -242,7 +306,7 @@ void main(){
   mat3 m3=mat3(m);
   v_m0=m3[0]; v_m1=m3[1]; v_m2=m3[2];
   v_wpos=wp.xyz; v_wnrm=m3*a_nrm; v_opos=a_pos*u_objScale; v_onrm=a_nrm;
-  v_uv=a_uv; v_col=a_col; v_detail=a_detail; v_region=a_region; v_fold=a_fold; v_lpos=u_lightVP*wp;
+  v_uv=a_uv; v_uv1=a_uv1; v_col=a_col; v_detail=a_detail; v_region=a_region; v_fold=a_fold; v_lpos=u_lightVP*wp;
   gl_Position=u_viewProj*wp;
 }
 </script>
@@ -268,19 +332,20 @@ precision highp float;
 precision highp sampler2DShadow;
 in vec3 v_wpos, v_wnrm, v_opos, v_onrm, v_dbg;
 in float v_heat;
-in vec2 v_uv; in vec4 v_col, v_detail, v_lpos, v_region; in float v_fold;
+in vec2 v_uv, v_uv1; in vec4 v_col, v_detail, v_lpos, v_region; in float v_fold;
 in vec3 v_m0, v_m1, v_m2;
 uniform vec3 u_cam, u_sunDir, u_sunCol, u_skyCol, u_gndCol, u_fogCol, u_emissive;
 uniform vec4 u_baseColor;
 uniform float u_metal, u_rough, u_exposure, u_time, u_fog, u_ambient, u_objScale, u_water;
 uniform float u_normalStrength, u_specBoost, u_roughMul, u_texScale, u_normalScale, u_occStrength, u_alphaCut;
 uniform float u_hasUV, u_hasBase, u_hasNormal, u_hasMR, u_hasOcc, u_hasEmis, u_hasSpec, u_specGloss, u_hasRough;
-uniform float u_glass; uniform vec3 u_glassTint; uniform float u_emisOnly;
+uniform float u_glass; uniform vec3 u_glassTint, u_glassP, u_glassCoat; uniform float u_emisOnly;
+uniform float u_mir; uniform vec3 u_mirN; uniform vec4 u_mirR;   // flat mirror: its own picture (in the free roughness slot), the way it faces, screen -> picture
 uniform float u_raw, u_hasProbe, u_probeLod, u_probeR, u_groundY; uniform vec3 u_probeC; uniform samplerCube u_probe;
-uniform float u_mAlbedo, u_mNormal, u_mSpec, u_mRough, u_mAO, u_mEmis, u_shadowOn, u_vcolAO;
+uniform float u_mAlbedo, u_mNormal, u_mSpec, u_mRough, u_mAO, u_mEmis, u_shadowOn, u_vcolAO, u_hasPaint, u_hasBump; uniform vec3 u_grain;   // fine grain of a shared surface over a painted picture (extras.detail): repeats a metre, strength, mean roughness; 0: none
 uniform int u_proc, u_skin;
 uniform vec3 u_specColor;
-uniform sampler2D u_tBase, u_tNormal, u_tMR, u_tOcc, u_tEmis, u_tSpec, u_tRough, u_tScale, u_tHeight;
+uniform sampler2D u_tBase, u_tNormal, u_tMR, u_tOcc, u_tEmis, u_tSpec, u_tRough, u_tScale, u_tHeight, u_tPaint, u_tBump;
 uniform float u_hasHeight, u_matScale, u_texTile; uniform vec2 u_pxDepth; vec2 g_uv, g_oX, g_oY, g_oZ;
 uniform sampler2DShadow u_tShadow;
 uniform highp sampler2DArray u_pA, u_pN, u_pS;
@@ -349,12 +414,14 @@ vec3 bumpN(vec3 N, float h, float k){
   vec3 r1=cross(dpy,N), r2=cross(N,dpx); float det=dot(dpx,r1);
   vec3 g=sign(det)*(hx*r1+hy*r2); return normalize(abs(det)*N-k*g);
 }
-vec3 uvNormal(vec3 N, vec3 t){
-  vec3 dp1=dFdx(v_wpos), dp2=dFdy(v_wpos); vec2 du1=dFdx(v_uv), du2=dFdy(v_uv);
-  vec3 dp2p=cross(dp2,N), dp1p=cross(N,dp1);
-  vec3 T=dp2p*du1.x+dp1p*du2.x, B=dp2p*du1.y+dp1p*du2.y;
-  float inv=inversesqrt(max(dot(T,T),dot(B,B))+1e-20);
-  return normalize(mat3(T*inv,B*inv,N)*t);
+vec3 uvNormal(vec3 N, vec3 t, vec2 uv){
+  // the directions of growing u and v on the face itself, then laid onto the shading normal at right angles: the same frame src/reduce/bake.mjs writes for,
+  // and close to what other tools bake with, also where the shading normal leans far away from the face
+  vec3 dp1=dFdx(v_wpos), dp2=dFdy(v_wpos), F=cross(dp1,dp2); vec2 du1=dFdx(uv), du2=dFdy(uv);
+  vec3 a=cross(dp2,F), b=cross(F,dp1), T=a*du1.x+b*du2.x, B=a*du1.y+b*du2.y;
+  T-=N*dot(N,T); float l=dot(T,T); if(l<1e-30) return N;
+  T*=inversesqrt(l); vec3 C=cross(N,T); if(dot(C,B)>0.0) C=-C;   // green points up the picture (against v), as glTF, Blender and Tripo write it
+  return normalize(mat3(T,C,N)*t);
 }
 float D_GGX(float nh,float a){ float a2=a*a; float d=nh*nh*(a2-1.0)+1.0; return a2/(PI*d*d+1e-6); }
 float V_Smith(float nv,float nl,float a){ float k=a*0.5+1e-4; return 0.25/((nv*(1.0-k)+k)*(nl*(1.0-k)+k)); }
@@ -387,7 +454,8 @@ vec3 heat(float t){ t=clamp(t,0.0,1.0);
 
 void main(){
   float face=gl_FrontFacing?1.0:-1.0;
-  vec3 Ng=normalize(v_wnrm)*face;
+  vec3 Ng=normalize(v_wnrm)*face; float crease=1.0;
+  if(u_hasBump>0.5&&u_grain.x<=0.0){ vec3 b=texture(u_tBump,v_uv1).xyz, n=b*2.0-1.0; if(u_hasBump>1.5){ crease=b.z; n.z=sqrt(max(0.02,1.0-dot(n.xy,n.xy))); } Ng=uvNormal(Ng,n,v_uv1); }   // 2: blue holds the shadow of the creases instead of z
   vec3 oN=normalize(v_onrm)*face;
   mat3 o2w=mat3(v_m0,v_m1,v_m2);
   vec3 V=normalize(u_cam-v_wpos);
@@ -400,11 +468,12 @@ void main(){
   }
 
   // ---- glTF material inputs
-  vec4 base=u_baseColor; vec3 vc=v_col.rgb;
-  float ao=1.0, rough=u_rough, metal=u_metal, specMask=1.0, cav=1.0;
+  vec4 vcol=u_hasPaint>0.5&&u_grain.x<=0.0?texture(u_tPaint,u_hasPaint>1.5?v_uv1:v_uv):v_col;
+  vec4 base=u_baseColor; vec3 vc=vcol.rgb;
+  float ao=mix(1.0,crease,0.7*u_mAO), rough=u_rough, metal=u_metal, specMask=1.0, cav=1.0;
   vec3 emis=u_emissive, specCol=u_specColor;
   if(u_hasBase>0.5){ vec4 t=samp(u_tBase,tp*0.5,w); base*=t; }
-  if(u_vcolAO>0.5) ao*=mix(1.0,v_col.a,u_mAO); else base.a*=v_col.a;
+  if(u_vcolAO>0.5) ao*=mix(1.0,vcol.a,u_mAO); else base.a*=vcol.a;
   if(u_alphaCut>0.0 && base.a<u_alphaCut) discard;
   if(u_hasMR>0.5){ vec4 t=samp(u_tMR,tp*0.5,w); rough*=mix(1.0,t.g,u_mRough); metal*=t.b; }
   if(u_hasRough>0.5){ rough*=mix(1.0,dot(samp(u_tRough,tp*0.5,w).rgb,vec3(0.3333))*1.6,u_mRough); }
@@ -417,9 +486,15 @@ void main(){
   vec3 N=Ng;
   if(u_hasNormal>0.5 && u_mNormal>0.5){
     float k=u_normalScale*u_normalStrength;
-    if(u_hasUV>0.5){ vec3 t=texture(u_tNormal,g_uv).xyz*2.0-1.0; t.xy*=k; N=uvNormal(Ng,normalize(t)); }
-    else { vec3 q=tp*0.5; vec2 tx=(texture(u_tNormal,pX(q)+g_oX).xy*2.0-1.0)*k, ty=(texture(u_tNormal,pY(q)+g_oY).xy*2.0-1.0)*k, tz=(texture(u_tNormal,pZ(q)+g_oZ).xy*2.0-1.0)*k;
+    if(u_hasUV>0.5){ vec3 t=texture(u_tNormal,g_uv).xyz*2.0-1.0; t.xy*=k; N=uvNormal(Ng,normalize(t),v_uv); }
+    else { vec3 q=tp*0.5; vec2 kg=vec2(k,-k), tx=(texture(u_tNormal,pX(q)+g_oX).xy*2.0-1.0)*kg, ty=(texture(u_tNormal,pY(q)+g_oY).xy*2.0-1.0)*kg, tz=(texture(u_tNormal,pZ(q)+g_oZ).xy*2.0-1.0)*kg;
       N=normalize(o2w*whiteout(tx,ty,tz,oN,w)); }
+  }
+  if(u_grain.x>0.0&&u_mNormal>0.5){ // on glass and bare light parts (smooth ones) there is none
+    vec3 q=v_opos*u_grain.x; vec2 kg=vec2(1.0,-1.0)*u_grain.y*u_normalStrength*smoothstep(0.12,0.3,rough);
+    vec2 tx=(texture(u_tPaint,pX(q)).xy*2.0-1.0)*kg, ty=(texture(u_tPaint,pY(q)).xy*2.0-1.0)*kg, tz=(texture(u_tPaint,pZ(q)).xy*2.0-1.0)*kg;
+    N=normalize(N+o2w*(whiteout(tx,ty,tz,oN,w)-oN));
+    float g=(texture(u_tBump,pX(q)).g*w.x+texture(u_tBump,pY(q)).g*w.y+texture(u_tBump,pZ(q)).g*w.z)/u_grain.z; rough=clamp(rough*mix(1.0,g,0.8*u_mRough*smoothstep(0.12,0.3,rough)),0.03,1.0);
   }
   vec3 albedo=base.rgb*vc;
 
@@ -563,10 +638,10 @@ void main(){
     metal=mix(mix(0.0,0.5,bare),0.85,chip);
     rough=mix(rough,mix(mix(0.42+0.3*grime,0.36+0.3*g3,bare),0.3+0.2*g4,chip),u_mRough);
     specMask*=mix(1.0,mix(0.7+0.6*(1.0-grime),1.3,chip),u_mSpec);
-    if(bare>0.5&&stripeM>0.5){ albedo=v_col.rgb*(0.8+0.4*g3); metal=0.0; rough=0.05; specMask=2.4; } // canopy glass
+    if(bare>0.5&&stripeM>0.5){ albedo=vcol.rgb*(0.8+0.4*g3); metal=0.0; rough=0.05; specMask=2.4; } // canopy glass
     if(cl>0.5) rough=mix(rough,rough+0.12,pline);
     if(glow>0.01){ float fl=0.86+0.14*sin(u_time*2.3+q.x*3.0+q.y*7.0);
-      emis+=u_mEmis*v_col.rgb*glow*4.2*fl; albedo=v_col.rgb*0.12; rough=0.2; metal=0.0; }
+      emis+=u_mEmis*vcol.rgb*glow*4.2*fl; albedo=vcol.rgb*0.12; rough=0.2; metal=0.0; }
   }
   if(u_mAlbedo<0.5){ albedo=vec3(0.52); if(u_proc==1&&wet>0.5) albedo=vec3(0.4); }
   ao*=cav;
@@ -620,17 +695,25 @@ void main(){
   vec3 R=reflect(-V,N);
   float so=clamp(pow(nv+ao,exp2(-16.0*rough-1.0))-1.0+ao,0.0,1.0);
   if(wet>0.0){ ao*=mix(1.0,0.28,wet); so*=1.0-0.8*wet; }
-  col+=diff*irr*ao + envR(v_wpos,R,rough)*envBRDF(f0,rough,nv)*so*(u_water>0.5?0.4:1.0);
+  vec3 env=envR(v_wpos,R,rough); if(u_mir>0.5 && dot(normalize(v_wnrm),u_mirN)>0.98) env=texture(u_tRough,gl_FragCoord.xy*u_mirR.xy+u_mirR.zw).rgb;
+  col+=diff*irr*ao + env*envBRDF(f0,rough,nv)*so*(u_water>0.5?0.4:1.0);
   // cool rim from behind
   vec3 L2=normalize(vec3(-u_sunDir.x,0.25,-u_sunDir.z)); float nl2=max(dot(N,L2),0.0);
   col+=(diff*0.22+F_Schlick(f0,max(dot(V,normalize(L2+V)),0.0))*D_GGX(max(dot(N,normalize(L2+V)),0.0),a)*0.05)*u_skyCol*nl2*ao;
   col+=emis;
-  if(u_glass>0.5 && u_skin<5){ // glass: see-through body, reflection and highlights kept at full strength (Fresnel), inner glow on top
-    float Fg=0.04+0.96*pow(1.0-nv,5.0), ab=base.a;
-    vec3 refl=envR(v_wpos,R,rough)*mix(Fg,1.0,0.15)*so+spec*u_sunCol*nl*sh*PI;
+  if(u_glass>0.5 && u_skin<5){
+    // glass, after the Material Manager's: u_glassP = (index of refraction, solid 0 pane .. 1 lens or crystal, depth of colour), u_glassCoat = lens coating.
+    // Fresnel reflection at full strength (index under 1.3: coated cockpit glass, clear to look through); colour deepens with the way through the glass (Beer-Lambert); a solid piece shows the bent surroundings inside it.
+    float ior=u_glassP.x, r0=(ior-1.0)/(ior+1.0); r0*=r0; float Fg=r0+(1.0-r0)*pow(1.0-nv,5.0), ab=base.a, solid=u_glassP.y;
+    vec3 tT=pow(max(u_glassTint,vec3(0.004)),vec3(u_glassP.z*mix(0.6+0.4/max(nv,0.3),0.45+1.1*nv,solid)));
+    vec3 cT=mix(vec3(1.0),u_glassCoat*2.6,step(0.001,dot(u_glassCoat,vec3(1.0)))*(1.0-0.6*pow(1.0-nv,3.0)));
+    vec3 refl=envR(v_wpos,R,rough)*mix(Fg,1.0,ior<1.3?0.03:0.15)*so*cT+spec*u_sunCol*nl*sh*PI;
     vec3 body=diff*(irr*0.7+u_sunCol*nl*sh*0.35)*u_glassTint;
-    float a=clamp(ab+(1.0-ab)*Fg+dot(refl,vec3(0.3))+dot(emis,vec3(0.25)),0.04,1.0);
-    col=(refl+body*ab+emis)/a; alpha=a;
+    vec3 Tr=refract(-V,N,1.0/ior); vec3 thr=(envR(v_wpos,normalize(Tr+(-V)*0.35-N*0.25),max(rough,0.06))*0.85+irr*0.12+u_sunCol*sh*0.10*pow(max(dot(-L,N)*0.5+0.5,0.0),2.0))*tT*base.rgb;
+    float stain=1.0-dot(tT,vec3(0.333)), at=mix(clamp(ab+(1.0-ab)*stain*0.75,0.0,1.0),0.9,solid);
+    vec3 inner=mix(body*ab+irr*tT*stain*0.10*(1.0-ab),thr,solid);
+    float a=clamp(at+(1.0-at)*Fg+dot(refl,vec3(0.3))+dot(emis,vec3(0.25)),0.04,1.0);
+    col=(refl+inner+emis)/a; alpha=a;
   }
 
   if(u_skin==5){ // toon
@@ -770,7 +853,7 @@ void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2))*2.0-1.0
 precision highp float; precision highp sampler2DShadow;
 in vec3 v_wpos; in vec4 v_lpos; out vec4 o;
 uniform vec3 u_cam, u_sunDir, u_sunCol, u_skyCol, u_gndCol, u_fogCol, u_center;
-uniform float u_fog, u_exposure, u_ambient, u_shadowOn, u_grid, u_scroll, u_unit, u_fade, u_water, u_time;
+uniform float u_fog, u_exposure, u_ambient, u_shadowOn, u_grid, u_scroll, u_scrollX, u_unit, u_fade, u_water, u_time;
 uniform sampler2DShadow u_tShadow; uniform sampler2D u_tScale, u_tDkA, u_tDkN, u_tDkH;
 float hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*0.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float vn(vec2 x){ vec2 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
@@ -786,14 +869,14 @@ float caustic(vec2 uv, float time){
   c/=4.0; c=1.17-pow(c,1.4); return clamp(pow(abs(c),8.0),0.0,2.5);
 }
 void main(){
-  vec2 p=(v_wpos.xz+vec2(0.0,u_scroll))/u_unit;
+  vec2 p=(v_wpos.xz+vec2(u_scrollX,u_scroll))/u_unit;
   float dist=length(v_wpos.xz-u_center.xz)/u_unit;
   if(dist>u_fade*1.02) discard;
   vec3 N=vec3(0,1,0); vec3 alb; float rough=0.9;
   vec3 deckEmis=vec3(0.0);
   float sea=0.0;
   if(u_grid>3.5){ // open sea: wind waves (directional swells plus noise ripples) that scroll past when the model moves; Fresnel sky, sun glints
-    vec2 q=v_wpos.xz+vec2(0.0,u_scroll); float t=u_time; vec2 g=vec2(0.0);
+    vec2 q=v_wpos.xz+vec2(u_scrollX,u_scroll); float t=u_time; vec2 g=vec2(0.0);
     for(int i=0;i<6;i++){ float fi=float(i); vec2 dir=vec2(cos(fi*1.9+0.5),sin(fi*1.9+0.5)); float k=0.45*pow(1.62,fi), A=0.09/pow(1.8,fi), w=sqrt(9.8*k);
       g+=dir*(A*k*cos(dot(dir,q)*k-w*t)); }
     float n0=fbm(q*1.6+t*0.2), nx=fbm(q*1.6+vec2(0.2,0.0)+t*0.2)-n0, nz=fbm(q*1.6+vec2(0.0,0.2)+t*0.2)-n0; g+=vec2(nx,nz)*0.35;
@@ -876,9 +959,16 @@ void main(){
 <script src="lab-gen.js"></script>
 <script src="lab-rig.js"></script>
 <script src="lab-motion.js"></script>
+<script src="lab-anim.js"></script>
+<script src="library.js"></script>
 <script src="viewer.js"></script>
+<script src="lab-nav.js"></script>
 <script src="lab-app.js"></script>
 <script src="lab-materials.js"></script>
 <script src="lab-fx.js"></script>
+<script src="lab-arms.js"></script>
+<script src="lab-fight.js"></script>
+<script src="lab-move.js"></script>
+<script src="lab-slim.js"></script>
 </body>
 </html>

@@ -1,0 +1,22 @@
+from _heroes_blades import *
+from _heroes_guns import mix
+m = Anim('druidstaff')
+# living wood: the crown bends, its twigs bend further, the amber drop swings from the curl
+m.soft('crown', m.sel(fn=lambda V: V[:, 1] > 1.16), 'weapon', [0, 1.16, 0], along=[0, 1, 0], length=.5)
+m.soft('twig.R', m.sel(parts=[2, 3, 4], fn=lambda V: (V[:, 1] > 1.47)), 'crown', [-.045, 1.47, 0], along=[-.35, 1, 0], length=.2); m.soft('twig.L', m.sel(parts=[8]), 'crown', [.09, 1.46, 0], along=[.3, 1, 0], length=.14)
+m.bone('drop', 'crown', [.026, 1.562, .002]); m.rig(m.sel(parts=[98, 101]), 'drop')
+w = wave; sway = lambda f, tw=1.6, d=.12: {'crown': dict(rot=f), 'twig.R': dict(rot=lambda t: tw * ev(f, P(t) - d)), 'twig.L': dict(rot=lambda t: tw * ev(f, P(t) - 1.5 * d))}
+def drop(ax, az, dur, f=1.15, d=1.1):
+    """The hanging drop as a real pendulum, pushed by sideways accelerations ax(t), az(t) (as degrees of tilt)."""
+    n = int(dur * 240) + 1; T = np.linspace(0, dur, n); A = np.hstack([az(T), ax(T)]); x = np.zeros((n, 2)); v = np.zeros(2); wn = 2 * np.pi * f; h = T[1]
+    for i in range(1, n): v = v + h * (wn * wn * (A[i] - x[i - 1]) - 2 * d * v); x[i] = x[i - 1] + h * v
+    e = np.clip((dur - T) / .5, 0, 1)[:, None]; x = x * e * e * (3 - 2 * e); return dict(drop=dict(rot=lambda t: np.c_[-np.interp(t, T, x[:, 0]), 0 * P(t), np.interp(t, T, x[:, 1])]))
+D = 8.0; m.play('Idle', D, mix(sway(lambda t: H(1.2 * w(t, 8) + .5 * w(t, 4, 1, .2), 1.5 * w(t, 8, 1, .3), 1.8 * w(t, 4) + .8 * noise(t, D, 1, 2))), {'drop': dict(rot=lambda t: H(5 * w(t, 2, 1, .1) * (1 + .4 * w(t, 8)), Z1(t), 8 * w(t, 2) * (1 + .4 * w(t, 8, 1, .3)))), 'weapon': dict(rot=lambda t: H(Z1(t), Z1(t), .4 * w(t, 8)))}), loop=True, glow=[(0, .8), (2, 1.3), (4, .8), (6, 1.3), (8, .8)])
+D = 4.2; up = lambda t: sm([(0, 0), (.3, -.02), (1.3, 1), (1.6, 1.06), (3.0, 1), (3.9, .02), (4.0, 0), (4.2, 0)], t); gr = lambda t: pulse(t, .9, 3.6, .7, .9)
+m.play('Raise', D, mix({'weapon': dict(move=lambda t: .22 * up(t) * Y, rot=lambda t: H(-4 * up(t), -24 * up(t), 5 * up(t)))}, sway(lambda t: H(-5 * gr(t) + 3 * spring(t, 1.4, 1, 1.6, 2.5), 4 * gr(t), 5 * w(t, 1.4) * gr(t) * .4 + 4 * spring(t, .5, 1, 1.4, 2.4))), {'twig.R': dict(rot=lambda t: 15 * gr(P(t) - .1) * Z), 'twig.L': dict(rot=lambda t: -17 * gr(P(t) - .2) * Z)}, drop(lambda t: 9 * up(t), lambda t: 8 * bump(t, .3, .9), D)), loop=False, glow=[(0, 1), (1.0, .7), (1.7, 3.2), (2.2, 2.0), (2.8, 3.0), (3.6, 1.0), (4.2, 1)], sound='charge', soundAt=.8)
+D = 2.8; hit = .78; y = lambda t: sm([(0, 0), (.46, 1), (.58, 1.03), (hit, 0), (hit + .1, .06), (hit + .2, 0), (2.8, 0)], t)
+m.play('Strike the Ground', D, mix({'weapon': dict(move=lambda t: .20 * y(t) * Y, rot=lambda t: H(-4 * y(t), Z1(t), -4 * y(t) + .7 * spring(t, hit, 1, 7, 5)))}, sway(lambda t: H(4 * y(t) + 3 * spring(t, hit, 1, 3, 2.6), Z1(t), 3 * y(t) - 8 * spring(t, hit, 1, 2.4, 2.4)), 1.8, .07), drop(lambda t: 55 * bump(t, hit, .2), lambda t: 35 * bump(t, hit, .22), D)), loop=False, glow=[(0, 1), (.6, .7), (.8, 4), (1.2, 1.5), (1.7, 2.0), (2.8, 1)], sound='thud', soundAt=.78)
+# call the wood: rocks in slow circles, the crown stirs the air, twigs open and the runes swell with every round
+D = 6.0; on = lambda t: pulse(t, .1, 5.9, 1.0, 1.2); m.play('Call the Wood', D, mix({'weapon': dict(move=lambda t: .10 * on(t) * Y, rot=lambda t: H(7 * _c(np.sin(W(t))) * on(t), Z1(t), 7 * _c(np.cos(W(t))) * on(t)))}, sway(lambda t: H(9 * _c(np.sin(W(t) - .7)) * on(t), 6 * _c(np.sin(W(t) - .3)) * on(t), 9 * _c(np.cos(W(t) - .7)) * on(t)), 1.3, .15), drop(lambda t: 20 * _c(np.cos(W(t) - .4)) * on(t), lambda t: 20 * _c(np.sin(W(t) - .4)) * on(t), D)), loop=False, glow=[(0, 1), (1.2, 2.2), (2, 1.2), (2.9, 2.8), (3.7, 1.4), (4.5, 3.2), (5.4, 1), (6, 1)], sound='horn', soundAt=.5) if (W := lambda t: 2 * np.pi * P(t) / 1.75) else 0
+D = 2.6; a = lambda t: _c(360 * P(t) / D + 16 * np.sin(4 * np.pi * P(t) / D)); m.play('Twirl', D, mix({'weapon': dict(rot=lambda t: H(8 * w(t, 2.6, 1, .1), -12 * w(t, 2.6), a(t)), move=lambda t: H(-.04 * w(t, 2.6, 1, .25), .10 + .03 * w(t, 1.3), .05 * w(t, 2.6)))}, sway(lambda t: H(Z1(t), Z1(t), -7 - 2.5 * w(t, 1.3, 1, .1)), 1.4, 0), {'drop': dict(rot=lambda t: H(8 * w(t, 1.3), Z1(t), -38 - 14 * w(t, 2.6, 1, .1)))}), loop=True, glow=[(0, 1.3), (.65, 1.8), (1.3, 1.3), (1.95, 1.8), (2.6, 1.3)], sound='whoosh', soundAt=.2)
+m.order('Display', 'Idle', 'Raise', 'Call the Wood', 'Strike the Ground', 'Twirl'); m.check(); m.save(); report('druidstaff', ['bending crown and twigs', 'amber drop on a pendulum'], m.clips())

@@ -1,0 +1,10 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes_glass')
+from _vehicles_kit import *
+m = Veh('v044_aurorahypersonic')
+m.canopy([33], e=.9, tint=(.7, .6, .42), helmet=(.3, .15, .04), suit=(.16, .05, .01))
+m.navs()
+m.fintip()
+m.beacon(-1.5)
+m.landing(2.0)
+m.burner([1.42, 2.6, -8.42], .42, mirror=True, col=(1, .28, .04))
+m.save()

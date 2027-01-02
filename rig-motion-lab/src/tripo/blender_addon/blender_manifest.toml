@@ -1,0 +1,13 @@
+schema_version = "1.0.0"
+id = "tripo_lab"
+version = "1.0.0"
+name = "Tripo Lab"
+tagline = "Clean, split, retopo and rig a Tripo GLB for the Rig and Motion Lab"
+maintainer = "Rig & Motion Lab"
+type = "add-on"
+blender_version_min = "4.2.0"
+license = ["SPDX:MIT"]
+permissions = ["files"]
+
+[permissions]
+files = "Reads the Tripo GLB and spec, writes the cleaned GLB, previews and report"

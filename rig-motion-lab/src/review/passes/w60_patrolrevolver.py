@@ -1,0 +1,16 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes')
+from _propsb import *
+m = Model('w60_patrolrevolver')
+body(m, prims=[0, 1], sub=[ell(-.0145, .311, .0275, .0185), rect(.02, .2, .2, .3435), rect(.052, .2, .2, .3685), rect(.133, .2, .3, .5)], add=[ell(-.0145, .311, .032, .0228), rect(-.035, .34, .034, .394), rect(-.0, .3715, .133, .3865)], open_=.0012, n=2.4, W=[(None, .0112, .004), (rect(-.14, .2, -.06, .36), .0155, .011), (rect(-.046, .285, .022, .3345), .0056, .003), (rect(.036, .35, .2, .42), .0082, .0075), (rect(-.0275, .3435, .0275, .3915), lambda z, y: .0218 * np.sqrt(np.clip(1 - ((y - .3675) / .0258) ** 2, .02, 1)), .0012), (rect(-.2, .3895, .2, .42), .005, .0015)], top=(.431, 4.0), topmin=.372, rear=endv(art(113, 113, 95, 113, True), .0155, .32, .08, .06), nrm=.3, lum=.04, rough=.34, metal=.6, tris=18000, soft=2)
+only_flash(m)
+CH = dict(color=(.30, .295, .285), rough=.28, metal=.9)
+barrel(m, .3785, .112, .1345, .0084, bore=.6, **CH)
+m.cyl([0, .3615, .02], [0, .3615, .092], .0042, bone='weapon', **CH); m.box([0, .3655, .068], [.0095, .012, .05], bev=.0025, bone='weapon', **CH)
+for i in range(6):
+    a = np.radians(i * 60 + 30); y, x = .3675 + .016 * np.sin(a), .016 * np.cos(a); m.cyl([x, y, .0245], [x, y, .0290], .004, bone='weapon', segs=20, color=DARK, rough=.8, metal=.2)
+trigger(m, [(-.024, .331), (-.028, .320), (-.020, .3085), (-.008, .3005)], **{**CH, 'hx': .0045})
+m.tube([[0, .368, -.049], [0, .381, -.0565], [0, .390, -.065], [0, .3915, -.071]], [.0045, .0038, .0032, .0024], segs=12, bone='weapon', **CH)
+sights(m, -.028, .118, h=.0048, **CH)
+for z, y in ((.0015, .3375), (-.043, .3285)): screw(m, y, z, .003, **CH)
+flash_at(m, .3675, 0, .7)
+m.save()

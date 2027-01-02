@@ -1,0 +1,4 @@
+// The slimmer, careful setting for repaired Tripo models: node slim_one.mjs <in.js> <out.js>. Corners stay where they are and the pictures are not touched: with moved corners or a new bake
+// wing edges and blade tips got soft dark smears (hundreds of small texture patches leave no room). Then: node src/reduce/finish.mjs <out.js> (distance versions, packing).
+import path from 'path'; import { readLab, writeLab } from '../reduce/finish.mjs'; import { env } from '../reduce/slim_cli.mjs'; import { slim } from '../reduce/slim.mjs';
+const [f, out] = process.argv.slice(2), q = readLab(f), r = await slim(q.glb, { hidden: true, lods: false, pack: false, level: 'lossless', move: false, bake: false }, env); writeLab(out, q, r.bytes); console.log(path.basename(f), r.report.triangles.join(' -> ')); process.exit(0);

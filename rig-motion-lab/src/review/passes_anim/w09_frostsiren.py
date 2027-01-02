@@ -1,0 +1,24 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes_anim')
+from _propsA_kit import *
+m = Prop('w09_frostsiren'); m.keep('Display'); AX = v3(0, .385, 0)
+PA = [(24, 5), (23, 3), (20, 2), (26, 4), (21, 8), (22, 6), (25, 7), (18, 9), (19, 10), (17, 12), (15, 13), (16, 11)]; SH = {}
+for i, (a, b) in enumerate(PA):
+    for s, p in (('L', a), ('R', b)): n = f'shard{i}.{s}'; c = m.mid([p]); SH[n] = (unit((c - AX) * [1, 1, 0]), c[2]); m.loose(n, [p])
+SH['crest'] = (v3(0, 1, 0), .306); m.loose('crest', [14]); fl = m.sel(parts=[0, 27, 28, 29, 30]); skin = m.sel(parts=[0])
+m.blob('core', [0, .385, -.25], [.14, .08, .13], s=fl); m.bend('tail', 'weapon', [0, .37, -.4], -Z, .14, None, skin)
+# the spear tip comes off the barrel and rides on a lit crystal shaft
+m.slice([0, .39, .3485], Z, m.sel(box=[[-.1, .3, .3], [.1, .5, .4]], prim=0)); lo, hi = m.bounds(m.sel(box=[[-.2, 0, .3484], [.2, 1, .3486]], prim=0)); c = (lo + hi) / 2; print('barrel end', np.round(lo, 3), np.round(hi, 3))
+m.cut('tip', m.sel(box=[[-.2, 0, .34849], [.2, 1, 2]], prim=0), [c[0], c[1], .3485], Z, .02, .0005, color=(.08, .2, .3), taper=.7); r = min(hi - lo)[()] if 0 else min((hi - lo)[:2]) / 2
+m.cyl([0, c[1], .22], [0, c[1], .4], r * .45, segs=8, bone='tip', color=(.35, .9, 1), glow=(.12, .75, 1.1), wear=0)
+for q in (.285, .315): m.cyl([0, c[1], q], [0, c[1], q + .006], r * .58, segs=8, bone='tip', color=(.5, .8, 1), rough=.15, metal=0)
+def shards(f, lag=.0): return {n: dict(rot=lambda t, r=r, z=z: -out(r, 1) * f(np.asarray(t) - lag * (z + .3))) for n, (r, z) in SH.items()}
+tk = lambda t, T, n: sum(pbump(t, T, a, .05) for a in np.random.RandomState(n).uniform(.2, T - .2, 3))                    # little cracks of cold ice
+m.play('Idle', 8, {'weapon': m.hover(8, .8, 61), **{n: dict(rot=lambda t, r=r, z=z, i=i: -out(r, 1) * (3 * breath(np.asarray(t) - .8 * (z + .3), 4) + 3.5 * tk(t, 8, i))) for i, (n, (r, z)) in enumerate(SH.items())}, 'tip': dict(move=lambda t: Z * .006 * breath(t, 4), rot=lambda t: Z * 4 * wave(t, 8)), 'core': dict(scale=lambda t: 1 + v3(.05, .04, 0) * breath(t, 4)), 'tail': dict(rot=lambda t: np.hstack([wave(t, 4, .8), wave(t, 8, 1), 0 * wave(t, 8)]))}, glow=[(0, .75), (1.7, 1.2), (4, .75), (5.7, 1.2), (8, .75)])
+k = m.shot([.7], .04, 5, 2.6, 6)
+m.play('Fire', 1.9, {'weapon': k, 'tip': dict(move=[(0, O), (.45, (0, 0, .045), 'io'), (.66, (0, 0, .045)), (.71, (0, 0, -.004), 'in'), (.85, (0, 0, .02)), (1.5, O)], rot=spin(lambda t: 1 * ramp(t, .1, .72), 'z')), **shards(lambda t: -6 * bump(t, .5, .25) + 30 * ramp(t, .69, .74) * (1 - ramp(t, .8, 1.7)), .1), 'core': dict(scale=lambda t: 1 + v3(.18, .14, 0) * bump(t, .55, .3)), 'tail': dict(rot=lambda t: X * spring(t, .75, 5, 2.4, 5)), 'flash': m.flash([.7], [0, c[1], .7])}, loop=False, sound='zap', soundAt=.7, glow=[(0, 1), (.65, 2.6), (.72, 3), (.95, .4), (1.9, 1)])
+m.play('Ice Drill', 4, {'weapon': dict(rot=lambda t: np.hstack([noise(t, 1, .35, 2), noise(t, 1, .4, 3), wave(t, 4, 2)])), 'tip': dict(rot=spin(4, 'z'), move=lambda t: Z * (.032 + .012 * wave(t, 1))), **shards(lambda t: 8 + 7 * wave(t, 1), .9), 'core': dict(scale=lambda t: 1 + v3(.07, .05, 0) * breath(t, 1))}, sound='servo', glow=[(i * .5, (1.2, 1.9)[i % 2]) for i in range(9)])
+E1 = lambda t: pulse(t, .5, 3.4, .22, .9)
+m.play('Shatter Bloom', 4.2, {'weapon': dict(rot=lambda t: v3(-7, 10, 0) * pulse(t, .1, 3.7, .5, .6) + noise(t, .3, .8, 3) * bump(t, .5, .25), move=lambda t: Y * .02 * pulse(t, .1, 3.7, .5, .6)), **{n: dict(move=lambda t, r=r, z=z, i=i: (r * (.055 + .015 * (i % 3)) + Z * (-.02 + .012 * (i % 4))) * E1(np.asarray(t) - .04 * (i % 5)) + r * .006 * wave(t, 1.3, 1, i * .13) * E1(t), rot=lambda t, r=r, i=i: E1(np.asarray(t) - .04 * (i % 5)) * (-out(r, 25) + v3(12 * (-1) ** i, 9 * (-1) ** (i // 2), 20 * (-1) ** i) * wave(t, 2.1, .6, i * .11))) for i, (n, (r, z)) in enumerate(SH.items())}, 'tip': dict(move=lambda t: Z * .045 * E1(t), rot=lambda t: Z * 50 * E1(t)), 'core': dict(scale=lambda t: 1 + v3(.12, .1, 0) * E1(t) * (1 + .5 * wave(t, .8)))}, loop=False, sound='clack', soundAt=.52, glow=[(0, 1), (.45, .5), (.6, 2.6), (2.6, 1.8), (3.5, 1.2), (3.7, 2), (4.2, 1)])
+f = lambda t: pulse(t, .1, 3.0, .9, .25)
+m.play('Freeze Up', 3.4, {'weapon': dict(rot=lambda t: v3(3, 0, 0) * f(t) + noise(t, .28, .9, 7) * f(t) * (1 - ramp(t, 1.6, 2)), move=lambda t: noise(t, .25, .0015, 5) * f(t) * (1 - ramp(t, 1.6, 2))), **shards(lambda t: -9 * f(t) + 1.5 * wave(t, .11) * f(t) * (1 - ramp(t, 1.5, 1.9)) + 26 * bump(t, 3.0, .16), .1), 'tip': dict(move=lambda t: -Z * .002 * f(t) + Z * .03 * bump(t, 3.02, .2)), 'core': dict(scale=lambda t: 1 - v3(.05, .05, 0) * f(t))}, loop=False, sound='hiss', soundAt=.2, glow=[(0, 1), (1.4, .15), (2.8, .1), (3, 2.4), (3.4, 1)])
+m.done(['Idle', 'Fire', 'Ice Drill', 'Shatter Bloom', 'Freeze Up'], ['25 ice shards, each on its own root', 'spear tip that slides and turns on a lit shaft', 'glowing core', 'stock'])

@@ -1,0 +1,150 @@
+{
+ "about_template": "Four-wheel ground vehicle, 4.5 m long. Rigid: body plus four wheels (Drive clip spins them).",
+ "kind": "rigid",
+ "size": {
+  "axis": "length",
+  "metres": 4.5
+ },
+ "mirror": true,
+ "retopo": {
+  "mode": "decimate",
+  "faces": 20000
+ },
+ "bones": [
+  {
+   "name": "root",
+   "head": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "body",
+   "parent": "root",
+   "head": [
+    0,
+    0.6,
+    0
+   ],
+   "idle": [
+    [
+     1,
+     0,
+     0
+    ],
+    0.4
+   ]
+  },
+  {
+   "name": "wheel_f.L",
+   "parent": "body",
+   "head": [
+    0.8,
+    0.34,
+    1.4
+   ],
+   "tail": [
+    1.0,
+    0.34,
+    1.4
+   ],
+   "swing": [
+    [
+     1,
+     0,
+     0
+    ],
+    90
+   ]
+  },
+  {
+   "name": "wheel_r.L",
+   "parent": "body",
+   "head": [
+    0.8,
+    0.34,
+    -1.35
+   ],
+   "tail": [
+    1.0,
+    0.34,
+    -1.35
+   ],
+   "swing": [
+    [
+     1,
+     0,
+     0
+    ],
+    90
+   ]
+  }
+ ],
+ "parts": [
+  {
+   "name": "body",
+   "bone": "body",
+   "match": [
+    "body",
+    "hull",
+    "chassis"
+   ],
+   "box": [
+    [
+     -1.0,
+     0,
+     -2.3
+    ],
+    [
+     1.0,
+     1.6,
+     2.3
+    ]
+   ]
+  },
+  {
+   "name": "wheel_f.L",
+   "bone": "wheel_f.L",
+   "match": [
+    "wheel_f.L",
+    "wheel_fl",
+    "front_left"
+   ],
+   "box": [
+    [
+     0.6,
+     0,
+     1.04
+    ],
+    [
+     1.02,
+     0.7,
+     1.76
+    ]
+   ]
+  },
+  {
+   "name": "wheel_r.L",
+   "bone": "wheel_r.L",
+   "match": [
+    "wheel_r.L",
+    "wheel_rl",
+    "rear_left"
+   ],
+   "box": [
+    [
+     0.6,
+     0,
+     -1.71
+    ],
+    [
+     1.02,
+     0.7,
+     -0.99
+    ]
+   ]
+  }
+ ],
+ "wheel_radius": 0.34
+}

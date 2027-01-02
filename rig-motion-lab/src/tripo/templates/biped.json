@@ -1,0 +1,292 @@
+{
+ "about_template": "Person or humanoid creature, T-pose, 1.8 m. Skinned: Tripo's rig (bone_map) or automatic weights.",
+ "kind": "skinned",
+ "size": {
+  "axis": "height",
+  "metres": 1.8
+ },
+ "mirror": true,
+ "retopo": {
+  "mode": "quad",
+  "faces": 20000
+ },
+ "bones": [
+  {
+   "name": "root",
+   "head": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "hips",
+   "parent": "root",
+   "head": [
+    0,
+    0.95,
+    0
+   ],
+   "swing": [
+    [
+     0,
+     1,
+     0
+    ],
+    30
+   ]
+  },
+  {
+   "name": "spine",
+   "parent": "hips",
+   "head": [
+    0,
+    1.08,
+    0
+   ],
+   "swing": [
+    [
+     1,
+     0,
+     0
+    ],
+    15
+   ],
+   "idle": [
+    [
+     1,
+     0,
+     0
+    ],
+    1.5
+   ]
+  },
+  {
+   "name": "chest",
+   "parent": "spine",
+   "head": [
+    0,
+    1.28,
+    0
+   ],
+   "swing": [
+    [
+     0,
+     1,
+     0
+    ],
+    20
+   ]
+  },
+  {
+   "name": "neck",
+   "parent": "chest",
+   "head": [
+    0,
+    1.5,
+    0
+   ]
+  },
+  {
+   "name": "head",
+   "parent": "neck",
+   "head": [
+    0,
+    1.6,
+    0
+   ],
+   "tail": [
+    0,
+    1.8,
+    0
+   ],
+   "swing": [
+    [
+     0,
+     1,
+     0
+    ],
+    45
+   ],
+   "idle": [
+    [
+     0,
+     1,
+     0
+    ],
+    2
+   ]
+  },
+  {
+   "name": "arm.L",
+   "parent": "chest",
+   "head": [
+    0.18,
+    1.44,
+    0
+   ],
+   "tail": [
+    0.44,
+    1.44,
+    0
+   ],
+   "swing": [
+    [
+     0,
+     0,
+     1
+    ],
+    50
+   ]
+  },
+  {
+   "name": "fore.L",
+   "parent": "arm.L",
+   "head": [
+    0.44,
+    1.44,
+    0
+   ],
+   "tail": [
+    0.68,
+    1.44,
+    0
+   ],
+   "swing": [
+    [
+     0,
+     1,
+     0
+    ],
+    -80
+   ]
+  },
+  {
+   "name": "hand.L",
+   "parent": "fore.L",
+   "head": [
+    0.68,
+    1.44,
+    0
+   ],
+   "tail": [
+    0.84,
+    1.44,
+    0
+   ],
+   "swing": [
+    [
+     0,
+     0,
+     1
+    ],
+    30
+   ]
+  },
+  {
+   "name": "leg.L",
+   "parent": "hips",
+   "head": [
+    0.1,
+    0.92,
+    0
+   ],
+   "tail": [
+    0.1,
+    0.5,
+    0
+   ],
+   "swing": [
+    [
+     1,
+     0,
+     0
+    ],
+    35
+   ]
+  },
+  {
+   "name": "shin.L",
+   "parent": "leg.L",
+   "head": [
+    0.1,
+    0.5,
+    0
+   ],
+   "tail": [
+    0.1,
+    0.08,
+    0
+   ],
+   "swing": [
+    [
+     1,
+     0,
+     0
+    ],
+    -60
+   ]
+  },
+  {
+   "name": "foot.L",
+   "parent": "shin.L",
+   "head": [
+    0.1,
+    0.08,
+    0
+   ],
+   "tail": [
+    0.1,
+    0.02,
+    0.16
+   ],
+   "swing": [
+    [
+     1,
+     0,
+     0
+    ],
+    25
+   ]
+  }
+ ],
+ "parts": [],
+ "bone_map": {
+  "Hips": "hips",
+  "Spine": "spine",
+  "Spine1": "chest",
+  "Spine2": "chest",
+  "Chest": "chest",
+  "Neck": "neck",
+  "Head": "head",
+  "LeftArm": "arm.L",
+  "LeftForeArm": "fore.L",
+  "LeftHand": "hand.L",
+  "RightArm": "arm.R",
+  "RightForeArm": "fore.R",
+  "RightHand": "hand.R",
+  "LeftUpLeg": "leg.L",
+  "LeftLeg": "shin.L",
+  "LeftFoot": "foot.L",
+  "RightUpLeg": "leg.R",
+  "RightLeg": "shin.R",
+  "RightFoot": "foot.R",
+  "mixamorig:Hips": "hips",
+  "mixamorig:Spine": "spine",
+  "mixamorig:Spine2": "chest",
+  "mixamorig:Neck": "neck",
+  "mixamorig:Head": "head",
+  "mixamorig:LeftArm": "arm.L",
+  "mixamorig:LeftForeArm": "fore.L",
+  "mixamorig:LeftHand": "hand.L",
+  "mixamorig:RightArm": "arm.R",
+  "mixamorig:RightForeArm": "fore.R",
+  "mixamorig:RightHand": "hand.R",
+  "mixamorig:LeftUpLeg": "leg.L",
+  "mixamorig:LeftLeg": "shin.L",
+  "mixamorig:LeftFoot": "foot.L",
+  "mixamorig:RightUpLeg": "leg.R",
+  "mixamorig:RightLeg": "shin.R",
+  "mixamorig:RightFoot": "foot.R"
+ }
+}

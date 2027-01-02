@@ -1,0 +1,3142 @@
+{
+ "rex": {
+  "before": 7,
+  "after": 8.5,
+  "faults": [
+   "dashed black cuts on hips and shoulders (wrinkle coordinate jumps, sliver-triangle crease)"
+  ],
+  "done": [
+   "wrinkles fade before the jump",
+   "hip crease smoothed"
+  ],
+  "left": [
+   "file is 8.6 MB as before",
+   "a little heavy in the neck"
+  ]
+ },
+ "stego": {
+  "before": 5.5,
+  "after": 8.5,
+  "faults": [
+   "skin looked knitted (rows of identical scales)",
+   "limbs ringed like a spring",
+   "shoulders and hips like stuck-on balls",
+   "one flat colour"
+  ],
+  "done": [
+   "Rex hide layers at half size, blended by body region",
+   "folds only at joints",
+   "shoulders and hips blended in",
+   "barred back, buff belly, flushed plates"
+  ],
+  "left": [
+   "spines and toes unchanged",
+   "head still simple up close"
+  ]
+ },
+ "meg": {
+  "before": 7,
+  "after": 8,
+  "faults": [
+   "toy-clean paint",
+   "black and white dashes on fin edges",
+   "small dull eye"
+  ],
+  "done": [
+   "countershaded mottled paint, clean fins with dusky tips",
+   "larger eye with brow ridge, nostrils, narrower snout, bite scars"
+  ],
+  "left": [
+   "gill slits still have square ends",
+   "mouth line is stiff when closed"
+  ]
+ },
+ "mech": {
+  "before": 2,
+  "after": 9,
+  "faults": [
+   "whole body rendered pure white (autoGlow bug in lab-materials.js)"
+  ],
+  "done": [
+   "two real lamps on each shoulder pod: the model has an emissive material, so the bug no longer triggers"
+  ],
+  "left": [
+   "the bug itself is still in lab-materials.js"
+  ]
+ },
+ "fighter": {
+  "before": 8,
+  "after": 8,
+  "faults": [
+   "belly plain"
+  ],
+  "done": [],
+  "left": [
+   "belly could use gear doors"
+  ]
+ },
+ "trooper": {
+  "before": 5.5,
+  "after": 8,
+  "faults": [
+   "Run clip: one arm straight forward, stiff legs, overlong stride",
+   "shoulder boards floating beside open, pointed sleeves",
+   "back and rear legs bare",
+   "loose light on the helmet"
+  ],
+  "done": [
+   "Run rebuilt on all bones: knee drive, heel kick, bent landing, elbows near 90 degrees; same ground speed",
+   "curved pauldrons with lames, sleeve ends closed",
+   "straps, roll, hose, rear pouches, boot details"
+  ],
+  "left": [
+   "hands are still simple, fingers do not bend"
+  ]
+ },
+ "walker": {
+  "before": 4.5,
+  "after": 7.5,
+  "faults": [
+   "sides, shoulders and crown smeared into bars",
+   "white backdrop on the edges",
+   "face folded in two: jaw weighted to the neck, chin painted on the neck behind it",
+   "head hung so low the face was never seen"
+  ],
+  "done": [
+   "new 2048 atlas baked with front, back, side and top blended in 3D",
+   "jaw drawn down, brow, eye sockets, nose, cheeks, ears modelled, head weights fixed",
+   "head held higher in all four clips"
+  ],
+  "left": [
+   "hands are mitten-like at a distance",
+   "eyes are painted, not modelled",
+   "hard shadow bands under brow and nose in high sun"
+  ]
+ },
+ "hovercar": {
+  "before": 5.5,
+  "after": 8,
+  "faults": [
+   "smooth white balloon with no panels",
+   "empty cabin",
+   "blank belly",
+   "loose loops on the bonnet"
+  ],
+  "done": [
+   "scooped flank, shoulder line, nose intake, recessed tail",
+   "headlamps, tail lamps, louvres, panels, seats, dash and yoke",
+   "belly ribs, ducts, lift fan"
+  ],
+  "left": [
+   "72k triangles and 1.51x file size, just over budget",
+   "thruster flames are still plain cones"
+  ]
+ },
+ "hypercar": {
+  "before": 7.5,
+  "after": 8,
+  "faults": [
+   "empty black underside"
+  ],
+  "done": [
+   "stepped undertray, plank, covers, arms, fasteners"
+  ],
+  "left": [
+   "underside gets little light, so it stays dark"
+  ]
+ },
+ "supercar": {
+  "before": 7.5,
+  "after": 8,
+  "faults": [
+   "empty black underside"
+  ],
+  "done": [
+   "same undertray in its own accent colour"
+  ],
+  "left": [
+   "underside stays dark"
+  ]
+ },
+ "tank": {
+  "before": 8,
+  "after": 8,
+  "faults": [
+   "belly plain"
+  ],
+  "done": [],
+  "left": [
+   "belly plates and hatches would help"
+  ]
+ },
+ "sword": {
+  "before": 8,
+  "after": 8,
+  "faults": [
+   "blade very plain"
+  ],
+  "done": [],
+  "left": [
+   "blade side view is thin, which is true to scale"
+  ]
+ },
+ "runesword": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "grip rendered pure white (autoGlow bug)"
+  ],
+  "done": [
+   "four small lit studs on the guard stop the bug"
+  ],
+  "left": [
+   "feathers are thin plates"
+  ]
+ },
+ "crystalstaff": {
+  "before": 8,
+  "after": 8,
+  "faults": [],
+  "done": [],
+  "left": [
+   "shaft is simple"
+  ]
+ },
+ "druidstaff": {
+  "before": 2,
+  "after": 8,
+  "faults": [
+   "whole staff rendered pure white (autoGlow bug)",
+   "twig floating above the crook"
+  ],
+  "done": [
+   "twig joined with a knot",
+   "iron shoe on the foot",
+   "three amber seeds, which also stop the bug"
+  ],
+  "left": [
+   "crook is nearly flat from the side"
+  ]
+ },
+ "rifle": {
+  "before": 8,
+  "after": 8,
+  "faults": [
+   "plain black butt plate"
+  ],
+  "done": [],
+  "left": [
+   "butt plate still plain"
+  ]
+ },
+ "energysword": {
+  "before": 2,
+  "after": 8,
+  "faults": [
+   "whole sword rendered pure white (autoGlow bug)",
+   "blade one blown-out shape"
+  ],
+  "done": [
+   "blade rebuilt: hollow-ground body, hot edge, veins",
+   "lit studs stop the bug"
+  ],
+  "left": [
+   "blade still reads very bright close up"
+  ]
+ },
+ "rocks": {
+  "before": 6.5,
+  "after": 8,
+  "faults": [
+   "arches like croissants standing on points",
+   "hoodoos and spires reached lower than the rest, so everything else hovered"
+  ],
+  "done": [
+   "arches on broad feet with ledges and fallen blocks",
+   "strata ledges on hoodoos and spires",
+   "one common base height"
+  ],
+  "left": [
+   "spires are still a bit cone-like",
+   "triangles 24.5k to 35k (also used as scene rocks)"
+  ]
+ },
+ "hawk": {
+  "before": 6,
+  "after": 8,
+  "faults": [
+   "white outlines on feathers",
+   "hard brown and white line on the flank",
+   "feet were blobs",
+   "Stoop: wing tips crossed into a spiky disc"
+  ],
+  "done": [
+   "outlines repaired",
+   "flank, throat and rump feathers",
+   "tucked feet with talons",
+   "new folded dive pose"
+  ],
+  "left": [
+   "underside is evenly grey in studio light"
+  ]
+ },
+ "boat": {
+  "before": 6,
+  "after": 8,
+  "faults": [
+   "blank white slab hull",
+   "open notch at the bow",
+   "no fittings"
+  ],
+  "done": [
+   "chine and flare, stem, stripes, portholes, rub strakes",
+   "rails, pulpit, anchor, radar mast, lamps",
+   "platform, tabs, ladder, keel and strakes"
+  ],
+  "left": [
+   "83k triangles (was 57k)",
+   "jets are still two plain ribbed cylinders"
+  ]
+ },
+ "gunboat": {
+  "before": 7,
+  "after": 8,
+  "faults": [
+   "stern of two flat boards",
+   "bare deck and belly"
+  ],
+  "done": [
+   "transom hatch and frames, jet shrouds and buckets, platform",
+   "rails, winch, hatches, aerials, lamps, rub rail, belly strakes and coolers"
+  ],
+  "left": [
+   "camouflage picture is a little soft on the sides"
+  ]
+ },
+ "raider": {
+  "before": 8,
+  "after": 8,
+  "faults": [
+   "thin white lines on the wing undersides"
+  ],
+  "done": [],
+  "left": [
+   "pale edge under the wings"
+  ]
+ },
+ "pistol": {
+  "before": 7,
+  "after": 8,
+  "faults": [
+   "ragged trigger guard",
+   "pale smeared belly",
+   "flat muzzle"
+  ],
+  "done": [
+   "clean guard rim, muzzle collar, under-rail with light strips, butt plate, screws"
+  ],
+  "left": [
+   "picture skin still smears on the rear face"
+  ]
+ },
+ "cannon": {
+  "before": 7,
+  "after": 8,
+  "faults": [
+   "muzzle was a painted flat plate",
+   "ragged handle edge"
+  ],
+  "done": [
+   "real muzzle collar and recessed bore with emitter",
+   "rear cap, handle rim, sight rail, cable"
+  ],
+  "left": [
+   "picture seam near the dial"
+  ]
+ },
+ "spine": {
+  "before": 7,
+  "after": 8,
+  "faults": [
+   "smeared flat faces at the receiver front and muzzle",
+   "paper-thin fins"
+  ],
+  "done": [
+   "machined collar, real muzzle with prongs, clean rim in the grip, thicker fins"
+  ],
+  "left": [
+   "only the grip opening was lined, the stock window was not"
+  ]
+ },
+ "claw": {
+  "before": 8,
+  "after": 8,
+  "faults": [],
+  "done": [],
+  "left": [
+   "muzzle glow hides the claw roots"
+  ]
+ },
+ "xbot": {
+  "before": 8,
+  "after": 8,
+  "faults": [
+   "one flat pink colour"
+  ],
+  "done": [],
+  "left": [
+   "third-party figure: mesh not changed"
+  ]
+ },
+ "t01_testbot": {
+  "before": 2.5,
+  "after": 8.5,
+  "faults": [
+   "plain boxes and cylinders",
+   "head floating with no neck",
+   "no hands or feet"
+  ],
+  "done": [
+   "new hard-surface body on the same ten bones: head with visor, neck, chest core, back pack, elbows, knees, fingers, feet",
+   "all four clips checked"
+  ],
+  "left": [
+   "no knee bones, so Walk swings straight legs",
+   "levels of detail and the Tripo test textures are gone"
+  ]
+ },
+ "v085_dominionbattlecruiser": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "melted plating, pale patches on the tower",
+   "no real wings or tower",
+   "flat black underside",
+   "flames only on 3 random spots"
+  ],
+  "done": [
+   "hull rebuilt as a plated arrowhead with thick wings, turret spine, stepped tower, 6 engine bells, belly lift rings"
+  ],
+  "left": [
+   "needs its new fx.json entry (ships_fx.json); until then flames sit in the old places",
+   "underside is detailed and lit by lamps but still reads dark in the studio"
+  ]
+ },
+ "v086_arkofhelios": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "dented bottle, smeared gold bands",
+   "torn flat stern with floating flames",
+   "no legs"
+  ],
+  "done": [
+   "hull rebuilt round, raised gold ribs, bow collector, belly cargo modules on landing blocks, nine bells"
+  ],
+  "left": [
+   "needs its new fx.json entry (ships_fx.json); until then flames sit in the old places",
+   "gold ribs form a more regular cage than on the sheet"
+  ]
+ },
+ "v087_hammerheaddreadnought": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "lumpy bar, hammer head barely readable",
+   "flat untextured patches on tower and stern",
+   "no engines at all"
+  ],
+  "done": [
+   "rebuilt: cross-beam hammer with spinal gun, stepped belts, castle and spires, gun galleries, 8 bells, belly blocks"
+  ],
+  "left": [
+   "needs its new fx.json entry (ships_fx.json); until then flames sit in the old places",
+   "8 bells, the sheet shows about 6",
+   "file is close to the 1.5x limit"
+  ]
+ },
+ "v088_shardcarrier": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "crumpled hull, grey and white smears",
+   "hangars were painted on",
+   "no engines, a flame on the bow"
+  ],
+  "done": [
+   "rebuilt: open lit hangar pods with small craft inside, blue/white armour, stern launch trench, 6 bells, belly fans"
+  ],
+  "left": [
+   "needs its new fx.json entry (ships_fx.json); until then flames sit in the old places",
+   "blue panels are a little patchy",
+   "file is close to the 1.5x limit"
+  ]
+ },
+ "v089_biomechhiveship": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "smeared grey snout",
+   "blob under the belly with a stretched eye",
+   "black underside",
+   "flames came out of the front"
+  ],
+  "done": [
+   "body rebuilt in overlapping plates, lit brood cells in rims, horns, four standing claws, talons, mandibles, tail vents"
+  ],
+  "left": [
+   "tail vent flames do not show in the still sheet even with the new fx entry; only the lit throats do",
+   "dark mouth under the tail"
+  ]
+ },
+ "v090_spearoforion": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "crumpled skin with holes in the texture",
+   "engines were a smear",
+   "a flame floating ahead of the bow"
+  ],
+  "done": [
+   "rebuilt: knife bow, flank slots, glazed bridge, keel, seven blue bells"
+  ],
+  "left": [
+   "needs its new fx.json entry (ships_fx.json); until then flames sit in the old places",
+   "flank slots are shallower than on the sheet",
+   "underside is detailed and lit by lamps but still reads dark in the studio"
+  ]
+ },
+ "v091_titanfortressship": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "rounded pillow instead of stepped blocks",
+   "pale backdrop patches on the upper deck and corners",
+   "black empty underside"
+  ],
+  "done": [
+   "rebuilt from real steps: decks, buttresses, bow gate, ziggurat, guns, belly bays; engines kept on their old axes"
+  ],
+  "left": [
+   "67.8k triangles, a bit over the 60k guide",
+   "side paint is still busy",
+   "underside mid-section stays dark"
+  ]
+ },
+ "v092_crimsoncorsaircruiser": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "soap-bar hull",
+   "pale smear over the stern",
+   "paper-flat ram",
+   "black tray chassis"
+  ],
+  "done": [
+   "rebuilt: overlapping scrap plates, thick two-tusk ram, crew deck, masts, socketed spikes, girder chassis, spoked wheels on the old bones"
+  ],
+  "left": [
+   "spike rows are very regular",
+   "the lower tusk touches the ground"
+  ]
+ },
+ "v093_aegiscommandship": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "dented, off-centre bowl",
+   "open underside",
+   "one flame on the bow rim"
+  ],
+  "done": [
+   "rebuilt as a true disc with teal bands, rim gun mounts, dome, machined underside, legs, two stern engines"
+  ],
+  "left": [
+   "needs its new fx.json entry (ships_fx.json); until then flames sit in the old places",
+   "10 rim gun mounts, evenly spaced"
+  ]
+ },
+ "v094_obsidiandagger": {
+  "before": 6,
+  "after": 8,
+  "faults": [
+   "nearly paper-thin, vanishes from the front",
+   "noisy wing glare",
+   "flat black underside"
+  ],
+  "done": [
+   "deep faceted hull, thick hooked wings, violet seams, armoured engine barrels, solid rudders on their bones"
+  ],
+  "left": [
+   "still a thin ship from the front by design",
+   "wing glare at some sun angles"
+  ]
+ },
+ "v095_leviathanfreighter": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "rounded loaf",
+   "painted-on containers",
+   "speckled black nacelles",
+   "black slab belly"
+  ],
+  "done": [
+   "rebuilt: stepped plated hull, real container stacks in a cradle, terraced tower, belly bays, ribbed nacelles on the old bones"
+  ],
+  "left": [
+   "new nacelle flames need its fx.json entry",
+   "nose is plain"
+  ]
+ },
+ "v096_crystalcathedral": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "melted lump, flat pale planes",
+   "crystals only painted on",
+   "one giant flame in mid-air behind the stern"
+  ],
+  "done": [
+   "rebuilt: ribbed hull, pointed arches, spires, buttresses, real faceted crystals and crystal window, four bells"
+  ],
+  "left": [
+   "needs its new fx.json entry (ships_fx.json); until then flames sit in the old places",
+   "crystals are nearly one flat cyan (no real refraction)",
+   "window crystals still bloom strongly"
+  ]
+ },
+ "v097_ironcladharbinger": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "rounded soap bar",
+   "pale patches at the bow",
+   "black slab belly"
+  ],
+  "done": [
+   "rebuilt: undercut bow with brass rim, stepped casemates, long side guns, roof decks, banded engines and block feet on the old bones"
+  ],
+  "left": [
+   "flames only follow the hull in Cruise and Lift Off with its new fx.json entry"
+  ]
+ },
+ "v098_solarlancecruiser": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "torn shell with loose sheets",
+   "paper wings, blank on one side",
+   "flames on the front"
+  ],
+  "done": [
+   "rebuilt: nose emitter, bridge glazing, machinery waist, thick framed wings with panels on both faces, four bells, skids"
+  ],
+  "left": [
+   "needs its new fx.json entry (ships_fx.json); until then flames sit in the old places",
+   "wings are narrower than on the sheet",
+   "underside is detailed and lit by lamps but still reads dark in the studio"
+  ]
+ },
+ "v099_gargantuasiegeship": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "crushed ball with a loose roof sheet",
+   "open black patches",
+   "maw treated as an engine",
+   "no rear engines"
+  ],
+  "done": [
+   "rebuilt: layered maw with furnace eye, armour shells, casemates, flank drums, terraces, stern spine, 8 bells"
+  ],
+  "left": [
+   "needs its new fx.json entry (ships_fx.json); until then flames sit in the old places",
+   "eye reads orange-red, the sheet is a purer red",
+   "flank drums look a little like wheels",
+   "file is close to the 1.5x limit"
+  ]
+ },
+ "v100_wraithship": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "flat grey strips across the hull",
+   "blunt slab stern",
+   "wings missing"
+  ],
+  "done": [
+   "rebuilt: veined blue hull, raised white strakes, eight thick crescent blades with lit membranes, three engines"
+  ],
+  "left": [
+   "needs its new fx.json entry (ships_fx.json); until then flames sit in the old places",
+   "white strakes cover more of the nose than on the sheet"
+  ]
+ },
+ "v048_crabskirmisher": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "shapeless body",
+   "pale backdrop on claw tips",
+   "blurred skin"
+  ],
+  "done": [
+   "plated carapace, thick ridged wings, toothed two-part pincers, tusks, lit eyes, ribbed engines on the old axes and bones"
+  ],
+  "left": [
+   "no lit teal veins like the sheet",
+   "small side vents look like stuck-on boxes"
+  ]
+ },
+ "v049_pylonwasp": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "smeared skin",
+   "paper-thin wings",
+   "canopy is a plain blob",
+   "stick landing gear"
+  ],
+  "done": [
+   "plated hull, framed canopy, intakes, thick wings with gun pods, tail fins, engines and gear; wings on their old bones"
+  ],
+  "left": [
+   "the sheet looks close to a well-known film fighter; I kept the staggered wings and added tail fins to move away from it, so please look at it",
+   "underside is detailed and lit by lamps but still reads dark in the studio"
+  ]
+ },
+ "v060_hivedronefighter": {
+  "before": 6,
+  "after": 8,
+  "faults": [
+   "potato body, torn texture at the front",
+   "eye was a flat disc",
+   "flat side of the skirts"
+  ],
+  "done": [
+   "overlapping plates, socketed eye, mandibles, lit gills, six jointed legs on the old bones, belly cores"
+  ],
+  "left": [
+   "back is plainer than the sheet",
+   "underside is detailed and lit by lamps but still reads dark in the studio"
+  ]
+ },
+ "v001_ironwarden": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "boxy slab-ended tracks",
+   "blank flat deck behind turret",
+   "smeared front plates",
+   "plain tube gun",
+   "no secondary gun"
+  ],
+  "done": [
+   "new plated hull, separate skirt panels, linked tracks, textured road wheels and sprockets",
+   "new faceted turret, stepped gun, roof gun, sights, hatches, launchers, basket, grilles, lamps"
+  ],
+  "left": [
+   "soft smears on the turret side and rear hull corner close up",
+   "wheels do not turn (only root/body bones)"
+  ]
+ },
+ "v002_ridgeback": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "blank deck",
+   "chrome-like smears",
+   "boxy tracks",
+   "no main gun"
+  ],
+  "done": [
+   "new hull, tracks, wheels, wide turret, remote weapon station, bow grille, louvres",
+   "short gun added in the empty mount; the sheet shows no tube, so this is my design"
+  ],
+  "left": [
+   "some washed-out plates on the turret side close up"
+  ]
+ },
+ "v003_steelhound": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "blank brown decks",
+   "melted front",
+   "boxy tracks"
+  ],
+  "done": [
+   "new hull over track guards, riveted turret, long gun with brake, cupola, spare track, exhausts, grilles, rivets"
+  ],
+  "left": [
+   "turret texture is soft close up",
+   "small open lifting eyes look thin"
+  ]
+ },
+ "v017_thunderhawk": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "torn stripes",
+   "melted windows",
+   "dented and cracked shell",
+   "flat triangles on the tail"
+  ],
+  "done": [
+   "clean lofted body with cut wheel arches, glass with chrome trim, grille, lamps, bumpers, five-spoke wheels, brakes, scoop, pipes"
+  ],
+  "left": [
+   "slightly pale smear at the base of the A pillar",
+   "no interior behind the dark glass",
+   "wheels do not turn"
+  ]
+ },
+ "v026_mammothvan": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "blank white windscreen and side glass",
+   "number plates",
+   "lumpy scanned wheels",
+   "dented panels",
+   "empty underside"
+  ],
+  "done": [
+   "glass laid over the body, plates covered, new wheels, grille, bull bar, lamps, ladder, rack load, underbody",
+   "panels smoothed, less bump"
+  ],
+  "left": [
+   "scan dents still show on the sides",
+   "63k triangles, a little over the guide",
+   "baked highlights in the paint"
+  ]
+ },
+ "v031_falconfline": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "tube body",
+   "ragged wing edges",
+   "melted tail",
+   "no intakes or gear"
+  ],
+  "done": [
+   "new fuselage, twin engines and intakes, thick wings, canted fins, canopy, gear, stores"
+  ],
+  "left": [
+   "wings are plain close up",
+   "grey is lighter than the sheet in full sun"
+  ]
+ },
+ "v032_razorstrike": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "one wing tip missing (asymmetric)",
+   "collapsed exhaust",
+   "intakes only painted",
+   "no gear"
+  ],
+  "done": [
+   "new body, canards, delta wings, both tip rails, intakes, exhaust, canopy, gear, stores"
+  ],
+  "left": [
+   "1.4x page and stronger compression to keep the file small"
+  ]
+ },
+ "v038_mirageinterceptor": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "lumpy camouflage relief",
+   "fin floating off the body",
+   "no cockpit",
+   "ragged tail"
+  ],
+  "done": [
+   "new body, side intakes with cones, fin seated, exhaust, gear, stores",
+   "canopy added; the sheet shows none, so this is my design"
+  ],
+  "left": [
+   "texture is the softest of the jets (file size limit)"
+  ]
+ },
+ "v035_hogbackattack": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "white backdrop on wing edges and stores",
+   "melted body",
+   "engines closed at both ends"
+  ],
+  "done": [
+   "new body, real wings, open fan nacelles, canopy, nose gun, separate stores on pylons, gear"
+  ],
+  "left": [
+   "nacelle front edge has a few ragged texels"
+  ]
+ },
+ "v036_skylancevtol": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "paper-flat stepped wings",
+   "melted chrome-like body",
+   "fins in the wrong place"
+  ],
+  "done": [
+   "new blended body, lift fan with blades, V tail at the rear, belly fins, chin intakes, exhaust, lift jets, gear"
+  ],
+  "left": [
+   "belly fins bleach out in low sun",
+   "lift fan ring stands proud of the back"
+  ]
+ },
+ "v043_cobragunshipjet": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "paper-flat wings with white edges",
+   "blob nose",
+   "no intakes, one blank exhaust",
+   "tanks flattened into the wing"
+  ],
+  "done": [
+   "new body, two intakes with fans, two exhausts, thick wings, drop tanks, chin gun, canopy"
+  ],
+  "left": [
+   "wing texture is coarse (small plan view on the sheet)",
+   "rests on its tanks: no landing gear on the sheet"
+  ]
+ },
+ "v045_wasplightstrike": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "smeared canopy",
+   "melted nose lump",
+   "flat wings"
+  ],
+  "done": [
+   "new body, two-seat canopy, intakes, winglets, exhaust, gear, stores"
+  ],
+  "left": [
+   "white wings have little panel detail"
+  ]
+ },
+ "v047_voidneedle": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "no readable cockpit",
+   "melted engine lump"
+  ],
+  "done": [
+   "chined hull, canopy, three red engines with spikes, swept fins, light slots, bays, nose skid"
+  ],
+  "left": [
+   "side engine pods sit close to the hull and read small"
+  ]
+ },
+ "v053_bomberhammer": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "paper-thin wings",
+   "engines only painted",
+   "flame out of the nose (fx.json)"
+  ],
+  "done": [
+   "new hull, cockpit house, thick wings, four real engines, bomb racks, landing legs, nose guns"
+  ],
+  "left": [
+   "flame still leaves the nose until fx.json is changed",
+   "grey stretched band on the wing front edge"
+  ]
+ },
+ "v054_scoutpebble": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "cut-off dome shaped like a fin",
+   "flat plate skirt",
+   "no thruster pods",
+   "flames from bare hull (fx.json)"
+  ],
+  "done": [
+   "new round hull, raised window, dome, thruster pods, stern engine, feet, rails"
+  ],
+  "left": [
+   "flames still in the old places until fx.json is changed",
+   "flat plate skirt was removed: the sheet has none"
+  ]
+ },
+ "v055_deltashrike": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "chrome-like streaks",
+   "melted engines",
+   "no hooked wing tips"
+  ],
+  "done": [
+   "new hull, canopy, hooked wings, twin engines, intakes, stores, gear"
+  ],
+  "left": [
+   "droop of the wing tips has little texture",
+   "fin paint edges are ragged on the sheet itself"
+  ]
+ },
+ "v059_saberwing": {
+  "before": 2,
+  "after": 8,
+  "faults": [
+   "wings a paper sheet floating in front of the hull",
+   "white backdrop",
+   "holes painted in the nose",
+   "no engines"
+  ],
+  "done": [
+   "new spear hull, spine, canopy, three engines, swept wings, tail fins, skids, wing guns"
+  ],
+  "left": [
+   "fin texture is stretched close up"
+  ]
+ },
+ "v062_harborguard": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "melted superstructure and mast",
+   "chrome-like streaks",
+   "gun a lump"
+  ],
+  "done": [
+   "new hull with bulwark and deck, deckhouse, glass, mast and radome, deck gun, fenders, rails, waterjets"
+  ],
+  "left": [
+   "hull side is dark away from the sun",
+   "plain blue door panels"
+  ]
+ },
+ "v068_riverraider": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "blank white windows",
+   "rounded blob stern",
+   "gun a lump"
+  ],
+  "done": [
+   "new hull, cabin with glass and pillars, ring gun with shields, drive pods, rails, transom"
+  ],
+  "left": [
+   "no cabin interior",
+   "gun shields are plain green"
+  ]
+ },
+ "v070_tugmaster": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "red paint glowing as if lit",
+   "streaked deck and house",
+   "winch a lump"
+  ],
+  "done": [
+   "false glow removed, new hull and deck, deckhouse, wheelhouse glass, rails, mast, funnels, winch, fenders, tyres"
+  ],
+  "left": [
+   "a few small red specks near the wheelhouse windows"
+  ]
+ },
+ "v058_ghostraptor": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "paper-flat relief with no cockpit, intakes, engines or gear",
+   "featureless underside",
+   "washed-out paint"
+  ],
+  "done": [
+   "shell re-lofted from pixel measurements of the model's own five-view skin",
+   "skin re-projected from the clean lower half of the sheet, backdrop bleed filled",
+   "blended wing body with real thickness",
+   "canopy, spine armour, scoops, lit wing slots, three stern ports, tail plates, elevons, skids"
+  ],
+  "left": [
+   "rear ports are my design; the sheet shows them only in part"
+  ]
+ },
+ "v033_nightglidebomber": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "paper-flat, ragged leading edge, pale backdrop bleed",
+   "no intakes, glazing or gear"
+  ],
+  "done": [
+   "shell re-lofted from pixel measurements of the model's own five-view skin",
+   "skin re-projected from the clean lower half of the sheet, backdrop bleed filled",
+   "flying wing with real thickness, glazed cockpit, intakes, exhaust troughs, elevons, bay doors, landing gear"
+  ],
+  "left": [
+   "trailing-edge flaps read a shade lighter than the hull",
+   "sits about 0.9 m higher because it now has gear"
+  ]
+ },
+ "v057_gravitylancer": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "wedge tail like a cut-off slab",
+   "engine disc lying flat on one wing",
+   "smeared gold, asymmetry"
+  ],
+  "done": [
+   "shell re-lofted from pixel measurements of the model's own five-view skin",
+   "skin re-projected from the clean lower half of the sheet, backdrop bleed filled",
+   "lance hull with layered side armour, upright gravity ring, large drive bell, symmetric drooped wings, canopy, skids"
+  ],
+  "left": [
+   "side skin is blotchy close up: the sheet's side view is low quality"
+  ]
+ },
+ "v044_aurorahypersonic": {
+  "before": 4,
+  "after": 7,
+  "faults": [
+   "tube with a blank domed rear",
+   "no nozzles or intakes",
+   "streaked sides"
+  ],
+  "done": [
+   "shell re-lofted from pixel measurements of the model's own five-view skin",
+   "skin re-projected from the clean lower half of the sheet, backdrop bleed filled",
+   "chined delta, twin box intakes, three nozzles, stabilators, spine fin, cockpit, gear"
+  ],
+  "left": [
+   "engine boxes are dark and blotchy at the rear",
+   "spine skin streaked"
+  ]
+ },
+ "v037_phantomwraith": {
+  "before": 2,
+  "after": 8,
+  "faults": [
+   "wing in torn pieces, hull off centre, one fin",
+   "large asymmetry and floating fragments"
+  ],
+  "done": [
+   "shell re-lofted from pixel measurements of the model's own five-view skin",
+   "skin re-projected from the clean lower half of the sheet, backdrop bleed filled",
+   "symmetric twin-tail stealth jet with canopy, intakes, twin nozzles, stabilators, gear"
+  ],
+  "left": [
+   "underside very dark"
+  ]
+ },
+ "v039_stormcrownaval": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "gear height baked into the hull as a solid belly",
+   "torn wing edges, single fin, no nozzles"
+  ],
+  "done": [
+   "shell re-lofted from pixel measurements of the model's own five-view skin",
+   "skin re-projected from the clean lower half of the sheet, backdrop bleed filled",
+   "slim fuselage, canopy, intake trunks with fans, twin canted fins, twin nozzles, tip rails, tanks, hook, gear"
+  ],
+  "left": [
+   "fin skin a little soft"
+  ]
+ },
+ "v034_titanheavybomber": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "melted fin and nose, broken tail",
+   "lumpy engines, one-sided tailplane"
+  ],
+  "done": [
+   "shell re-lofted from pixel measurements of the model's own five-view skin",
+   "skin re-projected from the clean lower half of the sheet, backdrop bleed filled",
+   "round fuselage, glazed flight deck, high swept wing with flaps, four engines with fans and pylons, bogie gear"
+  ],
+  "left": [
+   "paint patchy along the waterline",
+   "engines are single pods; the front view hints at pairs"
+  ]
+ },
+ "v046_starling": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "blank barrel rear, single fin",
+   "lumpy hull, thrusters off the engines"
+  ],
+  "done": [
+   "shell re-lofted from pixel measurements of the model's own five-view skin",
+   "skin re-projected from the clean lower half of the sheet, backdrop bleed filled",
+   "blended hull, bubble canopy, twin lit engines, canted twin fins, belly machinery, skids"
+  ],
+  "left": [
+   "fx.json flames sit beside the new engines",
+   "canted fins show dark smudges from the sheet"
+  ]
+ },
+ "v052_crystaldart": {
+  "before": 3,
+  "after": 7,
+  "faults": [
+   "second fin floating in the air",
+   "paper-flat crystal wings, smeared hull"
+  ],
+  "done": [
+   "shell re-lofted from pixel measurements of the model's own five-view skin",
+   "skin re-projected from the clean lower half of the sheet, backdrop bleed filled",
+   "faceted hull, inset canopy crystal, eleven crystal blades with stone roots strutted to the hull, twin engines, underside core"
+  ],
+  "left": [
+   "crystals are opaque and duller than the sheet",
+   "fx.json flames are misplaced"
+  ]
+ },
+ "v041_silverarrow": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "closed lumpy nose, fin off centre, no gear",
+   "thruster firing forwards from the nose"
+  ],
+  "done": [
+   "shell re-lofted from pixel measurements of the model's own five-view skin",
+   "skin re-projected from the clean lower half of the sheet, backdrop bleed filled",
+   "open nose intake with fan, framed canopy, swept wings with fences and tip tanks, mid-fin tailplane, jet pipe, gear"
+  ],
+  "left": [
+   "fx.json still fires the thruster from the nose",
+   "dark patches on the lower sides"
+  ]
+ },
+ "v040_warhawktwinboom": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "blank disc tail ends, open grey nacelles, no gear",
+   "flat canopy"
+  ],
+  "done": [
+   "shell re-lofted from pixel measurements of the model's own five-view skin",
+   "skin re-projected from the clean lower half of the sheet, backdrop bleed filled",
+   "tandem canopy, engines with fans, booms, twin fins and joining tailplane, flaps, tanks, gear"
+  ],
+  "left": [
+   "paint pale in full sun"
+  ]
+ },
+ "v042_vanguardtiltrotor": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "fuselage like a closed boat hull, wheel-like pods",
+   "no gear or cargo ramp"
+  ],
+  "done": [
+   "shell re-lofted from pixel measurements of the model's own five-view skin",
+   "skin re-projected from the clean lower half of the sheet, backdrop bleed filled",
+   "boxy cabin with glazing and windows, engine pods with intakes, twisted three-blade rotors, sponsons, gear, open ramp"
+  ],
+  "left": [
+   "rotors do not turn: the skeleton has no rotor bones, as before",
+   "lower sides carry some smudges"
+  ]
+ },
+ "v050_marauderbrute": {
+  "before": 4,
+  "after": 7,
+  "faults": [
+   "overhanging roof slab, no engines",
+   "smeared, holed lower hull"
+  ],
+  "done": [
+   "shell re-lofted from pixel measurements of the model's own five-view skin",
+   "skin re-projected from the clean lower half of the sheet, backdrop bleed filled",
+   "stepped armoured hull, framed cockpit, shoulder and cheek boxes, vented side pods, two large engine bells, chin barrel, pads"
+  ],
+  "left": [
+   "added plates are plain colour next to the photo skin",
+   "slight streaks on pod rears"
+  ]
+ },
+ "v056_twinhullcobra": {
+  "before": 3,
+  "after": 7,
+  "faults": [
+   "three copies of the same melted hull",
+   "no engines, no links between hulls"
+  ],
+  "done": [
+   "shell re-lofted from pixel measurements of the model's own five-view skin",
+   "skin re-projected from the clean lower half of the sheet, backdrop bleed filled",
+   "separate centre hull with framed canopy, two side hulls, bridges, engine clusters, plates, grilles, skids"
+  ],
+  "left": [
+   "side skins still streaky: the sheet's side view is damaged"
+  ]
+ },
+ "w01_voidlancer": {
+  "before": 6,
+  "after": 8,
+  "faults": [
+   "closed blunt muzzle with light bleeding out",
+   "ridged diamond section"
+  ],
+  "done": [
+   "round lit bore with four claws",
+   "side barbs",
+   "evened skin"
+  ],
+  "left": [
+   "trigger area is painted, no real opening"
+  ]
+ },
+ "w02_hivespitter": {
+  "before": 5,
+  "after": 7,
+  "faults": [
+   "pale backdrop in the mouth",
+   "flat mouth",
+   "muzzle light visible through the stock loop"
+  ],
+  "done": [
+   "round lit throat with fangs",
+   "side thorns",
+   "backdrop removed"
+  ],
+  "left": [
+   "collar is plainer than the hide",
+   "jaw blocks look stuck on"
+  ]
+ },
+ "w03_crimsonthorn": {
+  "before": 6,
+  "after": 7,
+  "faults": [
+   "white muzzle light visible in the stock hole",
+   "thin section"
+  ],
+  "done": [
+   "fuller body",
+   "rows of side thorns",
+   "light hidden"
+  ],
+  "left": [
+   "top skin is stretched from the side picture",
+   "glowing cracks read weaker"
+  ]
+ },
+ "w04_pearlweaver": {
+  "before": 5,
+  "after": 7,
+  "faults": [
+   "solid melted barrels without bores"
+  ],
+  "done": [
+   "four bored gold barrels with rings",
+   "smoother skin"
+  ],
+  "left": [
+   "top is lumpy",
+   "small pits left"
+  ]
+ },
+ "w05_abyssmaw": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "mouth burnt out to white",
+   "no teeth",
+   "flat front"
+  ],
+  "done": [
+   "round maw with two rings of teeth",
+   "lit throat",
+   "side horns"
+  ],
+  "left": [
+   "right side and underside are dark"
+  ]
+ },
+ "w06_sporelauncher": {
+  "before": 6,
+  "after": 8,
+  "faults": [
+   "pale backdrop in the stock and mouth",
+   "no depth in the mouth"
+  ],
+  "done": [
+   "lit throat",
+   "six curved claws",
+   "backdrop removed"
+  ],
+  "left": [
+   "trigger guard area is muddy"
+  ]
+ },
+ "w07_emberfang": {
+  "before": 5,
+  "after": 7,
+  "faults": [
+   "white bleed on the beak",
+   "muzzle light showing at the stock"
+  ],
+  "done": [
+   "clean beak",
+   "side horns",
+   "light hidden"
+  ],
+  "left": [
+   "trigger opening is painted, not cut"
+  ]
+ },
+ "w08_gloamscythe": {
+  "before": 6,
+  "after": 7,
+  "faults": [
+   "pale smears on grip",
+   "scales missing on top"
+  ],
+  "done": [
+   "scales carried over the top",
+   "lit emitter between the prongs"
+  ],
+  "left": [
+   "less glow at the mouth than before"
+  ]
+ },
+ "w09_frostsiren": {
+  "before": 6,
+  "after": 7,
+  "faults": [
+   "washed-out white ice",
+   "no crystals"
+  ],
+  "done": [
+   "bluer ice",
+   "faceted crystals along both sides"
+  ],
+  "left": [
+   "still soft and lumpy up close",
+   "the glowing strip on top is lost"
+  ]
+ },
+ "w10_marrowburst": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "crushed bores with smeared pale rims",
+   "painted trigger hole"
+  ],
+  "done": [
+   "four round lit barrels",
+   "backdrop removed"
+  ],
+  "left": [
+   "barrel sleeves are plain",
+   "trigger opening is painted"
+  ]
+ },
+ "w11_nestwarden": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "smeared pale barrel cluster"
+  ],
+  "done": [
+   "seven bored barrels",
+   "veins laid on the hide",
+   "fuller front"
+  ],
+  "left": [
+   "117k triangles (was 98k)"
+  ]
+ },
+ "w12_silkneedle": {
+  "before": 5,
+  "after": 6,
+  "faults": [
+   "white burn-out on top and tip"
+  ],
+  "done": [
+   "burn-out reduced",
+   "needle tip",
+   "small thorns"
+  ],
+  "left": [
+   "gain is modest",
+   "no real trigger opening",
+   "web still bright on top"
+  ]
+ },
+ "w13_tidecaller": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "horn is a flat slab with a slot",
+   "torn top picture"
+  ],
+  "done": [
+   "true round bell with lit throat",
+   "shell pattern over the top"
+  ],
+  "left": [
+   "bell is plainer than the shell",
+   "visible change of material at the neck"
+  ]
+ },
+ "w15_breacher12": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "smeared shell holder and fore-end",
+   "crushed muzzle"
+  ],
+  "done": [
+   "clean rebuild",
+   "round barrel with bore",
+   "open guard"
+  ],
+  "left": [
+   "half as wide overall",
+   "stock openings are dark paint, not cut"
+  ]
+ },
+ "w14_rangerar9": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "stepped slabs, black lines and a fin across the body",
+   "square muzzle"
+  ],
+  "done": [
+   "clean rebuild",
+   "round barrel",
+   "open guard",
+   "optic lenses",
+   "butt pad"
+  ],
+  "left": [
+   "half as wide overall (side slabs gone)"
+  ]
+ },
+ "w16_longwatch": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "slab body",
+   "block instead of a bipod",
+   "crushed scope"
+  ],
+  "done": [
+   "round scope with lenses",
+   "spread bipod",
+   "round barrel",
+   "bolt handle"
+  ],
+  "left": [
+   "bipod head is simple"
+  ]
+ },
+ "w17_hornetsmg": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "slabs across the body",
+   "dark gash behind the barrel"
+  ],
+  "done": [
+   "clean rebuild",
+   "ringed barrel with bore",
+   "open guard"
+  ],
+  "left": [
+   "orange runs up the front edge of the magazine",
+   "plain top",
+   "half as wide overall"
+  ]
+ },
+ "w18_anvilcannon": {
+  "before": 4,
+  "after": 7,
+  "faults": [
+   "squashed muzzle",
+   "melted ammo box",
+   "dark backdrop under the body"
+  ],
+  "done": [
+   "clean box",
+   "round barrel with bore and collar",
+   "bolts",
+   "ribs"
+  ],
+  "left": [
+   "front plate and box end are flat yellow"
+  ]
+ },
+ "w19_hammerfall": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "torn fore-body",
+   "square muzzle"
+  ],
+  "done": [
+   "round tube",
+   "open rear bell",
+   "lenses",
+   "guard"
+  ],
+  "left": [
+   "small bracket scraps at the bell joint"
+  ]
+ },
+ "w20_sentry45": {
+  "before": 3,
+  "after": 7,
+  "faults": [
+   "slab body",
+   "painted trigger opening",
+   "unreadable front"
+  ],
+  "done": [
+   "open guard with trigger",
+   "round light with lens",
+   "threaded barrel"
+  ],
+  "left": [
+   "streaks on front, backstrap and top"
+  ]
+ },
+ "w21_marauderdmr": {
+  "before": 3,
+  "after": 7,
+  "faults": [
+   "torn camouflage",
+   "holes in stock and grip",
+   "scope in pieces"
+  ],
+  "done": [
+   "solid stock, grip and scope",
+   "round barrel"
+  ],
+  "left": [
+   "camouflage blurry on rebuilt areas"
+  ]
+ },
+ "w22_rivetgun": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "floating bits above and below",
+   "crushed muzzle"
+  ],
+  "done": [
+   "floating bits removed",
+   "round riveted barrel",
+   "pipes",
+   "bore"
+  ],
+  "left": [
+   "top panels are pale and flat"
+  ]
+ },
+ "w23_grenadiergl": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "backdrop patches",
+   "painted trigger opening",
+   "square muzzle"
+  ],
+  "done": [
+   "clean rebuild",
+   "open guard",
+   "round muzzle"
+  ],
+  "left": [
+   "about half as wide overall",
+   "cylinder is a rounded block, not turned"
+  ]
+ },
+ "w24_vanguardcarbine": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "slab steps and black lines"
+  ],
+  "done": [
+   "clean rebuild",
+   "open guard",
+   "round barrel",
+   "sight lens"
+  ],
+  "left": [
+   "about half as wide overall",
+   "front face plain"
+  ]
+ },
+ "w25_ironcladautoshotgun": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "drum is a stack of slabs",
+   "square front"
+  ],
+  "done": [
+   "turned drum with bands",
+   "two round bores",
+   "open guard"
+  ],
+  "left": [
+   "drum front is plain"
+  ]
+ },
+ "w26_wardenrevolver": {
+  "before": 6,
+  "after": 8,
+  "faults": [
+   "melted closed muzzle"
+  ],
+  "done": [
+   "round bore",
+   "under-lug",
+   "top rail",
+   "screws"
+  ],
+  "left": [
+   "bore floor visible close up"
+  ]
+ },
+ "w27_plasmariflepx": {
+  "before": 6,
+  "after": 8,
+  "faults": [
+   "two flat ovals for a muzzle"
+  ],
+  "done": [
+   "round lit muzzle with lamp ring"
+  ],
+  "left": [
+   "collar is darker than the body"
+  ]
+ },
+ "w28_railspear": {
+  "before": 3,
+  "after": 7,
+  "faults": [
+   "parts not joined",
+   "paper-thin",
+   "torn shell"
+  ],
+  "done": [
+   "joined shell",
+   "lit rails with coils",
+   "prongs",
+   "open guard"
+  ],
+  "left": [
+   "very thin from above",
+   "shell blurry where rebuilt",
+   "rear is two separate arms"
+  ]
+ },
+ "w29_arcpulse": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "half the body burnt out to white",
+   "smeared nose",
+   "floating plate"
+  ],
+  "done": [
+   "blue coil ring",
+   "framed emitter",
+   "open guard",
+   "no burn-out"
+  ],
+  "left": [
+   "top strip is pale"
+  ]
+ },
+ "w30_solarlance": {
+  "before": 6,
+  "after": 7,
+  "faults": [
+   "no emitter",
+   "split nose"
+  ],
+  "done": [
+   "gold emitter",
+   "side lamp housings"
+  ],
+  "left": [
+   "emitter looks added on",
+   "nose shell still ragged"
+  ]
+ },
+ "w31_gaussbreaker": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "blunt nose with a black dot"
+  ],
+  "done": [
+   "round muzzle with light ring",
+   "coil lights carried over the top"
+  ],
+  "left": [
+   "bore core looks dark from the side",
+   "pale sliver by the trigger"
+  ]
+ },
+ "w32_photonpistol": {
+  "before": 4,
+  "after": 7,
+  "faults": [
+   "torn rear",
+   "painted trigger opening",
+   "broken muzzle"
+  ],
+  "done": [
+   "round lit muzzle",
+   "open guard",
+   "solid rear"
+  ],
+  "left": [
+   "green band across the back of the grip",
+   "steps at the grip"
+  ]
+ },
+ "w33_ioncutter": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "front is a cluster of melted lumps"
+  ],
+  "done": [
+   "round lit bore with four orange clamps"
+  ],
+  "left": [
+   "trigger opening is painted"
+  ]
+ },
+ "w34_novalauncher": {
+  "before": 5,
+  "after": 9,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine",
+   "muzzle ring painted on the flank"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "turned muzzle drum with recessed face and lit studs",
+   "guard and stock opened"
+  ],
+  "left": [
+   "underside mirrors the flank art"
+  ]
+ },
+ "w35_singularityrail": {
+  "before": 5,
+  "after": 9,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine",
+   "muzzle ring flat and painted on the flank"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "turned glowing muzzle bell, clamps"
+  ],
+  "left": [
+   "under-barrel slot is still painted, not cut"
+  ]
+ },
+ "w36_teslaarc": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine",
+   "torn holes in the coil tube",
+   "ragged muzzle"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "holes closed, turned emitter head with copper prongs, stock opened"
+  ],
+  "left": [
+   "trigger guard still filled (grey)",
+   "coils are painted on a smooth tube",
+   "3 cm longer than before"
+  ]
+ },
+ "w37_cryoprojector": {
+  "before": 4,
+  "after": 9,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine",
+   "torn outline",
+   "muzzle cone cut flat"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "turned frost bell with ribs and icicles, lit butt plate"
+  ],
+  "left": [
+   "3 cm longer than before"
+  ]
+ },
+ "w38_prismblaster": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine",
+   "almost blank white",
+   "broken slots through the body",
+   "melted grip back"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "slots closed; crystals, lens, top rail, sights, pins, foot plate added"
+  ],
+  "left": [
+   "grip panel edges are soft",
+   "trigger is painted inside a filled guard"
+  ]
+ },
+ "w39_boneripper": {
+  "before": 6,
+  "after": 8,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "real fangs in both jaws"
+  ],
+  "left": [
+   "a small white backdrop patch on the grip",
+   "skull face softer than the drawing"
+  ]
+ },
+ "w40_hornspike": {
+  "before": 5,
+  "after": 9,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "curved back horns, real bore, open guard"
+  ],
+  "left": []
+ },
+ "w41_mawshotgun": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "fang rows in both jaws"
+  ],
+  "left": [
+   "snout tip has mirrored texture"
+  ]
+ },
+ "w42_chitinsting": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "round tail opening art on the butt, second gem on top"
+  ],
+  "left": [
+   "fang tip is broad from the front"
+  ]
+ },
+ "w43_demoncannon": {
+  "before": 6,
+  "after": 8,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "fangs, clean brow and horn"
+  ],
+  "left": [
+   "one central horn block instead of a pair",
+   "some stretch on the snout"
+  ]
+ },
+ "w44_tusklauncher": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine",
+   "two tusks stacked in one plane"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "tusks doubled into spread pairs, open bone butt"
+  ],
+  "left": [
+   "carved opening is painted dark, not cut through"
+  ]
+ },
+ "w45_wraithfang": {
+  "before": 3,
+  "after": 7,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine",
+   "backdrop bleed bloomed pure white over half the model"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "bleed pulled down to bone, only thin veins stay bright"
+  ],
+  "left": [
+   "silhouette is still ragged on top and reads as a creature bone more than a pistol"
+  ]
+ },
+ "w46_gutterhound": {
+  "before": 6,
+  "after": 8,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "fangs in the jaw gap"
+  ],
+  "left": [
+   "fine wrinkles repeat on the back of the grip"
+  ]
+ },
+ "w47_widowkiss": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine",
+   "pale patches in guard and stock"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "guard and stock opened, calmer highlights"
+  ],
+  "left": [
+   "side legs seen in the sheet's top view are not modelled",
+   "glow lines are faint"
+  ]
+ },
+ "w48_ribcageauto": {
+  "before": 6,
+  "after": 9,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "rib relief, real muzzle ring"
+  ],
+  "left": []
+ },
+ "w49_krakenspitter": {
+  "before": 5,
+  "after": 7,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "guard opened, rounder beak"
+  ],
+  "left": [
+   "busy purple and green noise still hides the form at a distance",
+   "tentacles are relief, not separate limbs"
+  ]
+ },
+ "w50_titanskullcannon": {
+  "before": 6,
+  "after": 9,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "skull face painted from the front view, bore art on the butt"
+  ],
+  "left": [
+   "side horns only in relief"
+  ]
+ },
+ "w51_constableauto": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine",
+   "wrong bulge at mid body",
+   "trigger guard filled with pale backdrop"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle"
+  ],
+  "left": [
+   "light smears on grip front and guard"
+  ]
+ },
+ "w52_magnumjudge": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine",
+   "cylinder melted, holes in the frame",
+   "trigger guard filled with pale backdrop"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle",
+   "round cylinder with dark chambers, rod, hammer"
+  ],
+  "left": [
+   "frame under the cylinder is a little lumpy"
+  ]
+ },
+ "w53_dustdevilrevolver": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine",
+   "trigger guard filled with pale backdrop"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle",
+   "straps, turned muzzle, hammer"
+  ],
+  "left": [
+   "grip wrap has some stretch on the back"
+  ]
+ },
+ "w54_compactcarry": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine",
+   "body twice too wide",
+   "trigger guard filled with pale backdrop"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle"
+  ],
+  "left": [
+   "light smears on the back of the grip"
+  ]
+ },
+ "w55_burstmachinepistol": {
+  "before": 7,
+  "after": 8,
+  "faults": [
+   "slab-sided body with step flanges that stood out as dark ledges",
+   "trigger guard filled with pale backdrop",
+   "streaked fore-end top"
+  ],
+  "done": [
+   "body rebuilt as one clean form with zoned widths (upper, frame, grip, guard)",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle",
+   "top rail, vented shroud"
+  ],
+  "left": [
+   "guard edge slightly uneven"
+  ]
+ },
+ "w56_duelistlongslide": {
+  "before": 6,
+  "after": 8,
+  "faults": [
+   "flat plate-like body",
+   "pale guard and grip bleed"
+  ],
+  "done": [
+   "body rebuilt as one clean form with zoned widths (upper, frame, grip, guard)",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle",
+   "hammer, turned muzzle collar, grooves"
+  ],
+  "left": [
+   "pale fill on the grip front strap"
+  ]
+ },
+ "w57_marshalsingleaction": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "diamond cross-section from an inflated side outline",
+   "side picture smeared in streaks over the top, ends and underside",
+   "black slits along the spine",
+   "trigger guard filled with pale backdrop"
+  ],
+  "done": [
+   "body re-sectioned to rounded or boxed sections",
+   "each surface painted from the matching sheet view (top, front, rear), side art folded over the edges instead of smeared",
+   "triangles roughly halved, file smaller",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle",
+   "round cylinder, separate loading rod, hammer"
+  ],
+  "left": [
+   "cylinder shares the frame's mesh"
+  ]
+ },
+ "w58_tigerstripeauto": {
+  "before": 4,
+  "after": 9,
+  "faults": [
+   "slab-sided body with step flanges that stood out as dark ledges",
+   "trigger guard filled with pale backdrop",
+   "light and grip openings painted in the wrong place"
+  ],
+  "done": [
+   "body rebuilt as one clean form with zoned widths (upper, frame, grip, guard)",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle",
+   "real lamp with lens, threaded barrel end"
+  ],
+  "left": []
+ },
+ "w59_handcannon600": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "slab-sided body with step flanges that stood out as dark ledges",
+   "trigger guard filled with pale backdrop"
+  ],
+  "done": [
+   "body rebuilt as one clean form with zoned widths (upper, frame, grip, guard)",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle",
+   "round vented muzzle, top rail, side vents"
+  ],
+  "left": [
+   "back of the grip mirrors the side art"
+  ]
+ },
+ "w60_patrolrevolver": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "slab-sided body with step flanges that stood out as dark ledges",
+   "trigger guard filled with pale backdrop",
+   "cylinder was stacked boxes"
+  ],
+  "done": [
+   "body rebuilt as one clean form with zoned widths (upper, frame, grip, guard)",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle",
+   "round cylinder with dark chambers, hammer, rod"
+  ],
+  "left": [
+   "frame front under the barrel is a little lumpy"
+  ]
+ },
+ "w61_wastelandzippistol": {
+  "before": 6,
+  "after": 8,
+  "faults": [
+   "slab-sided body with step flanges that stood out as dark ledges",
+   "trigger guard filled with pale backdrop",
+   "loose plates on the sides"
+  ],
+  "done": [
+   "body rebuilt as one clean form with zoned widths (upper, frame, grip, guard)",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle",
+   "wire wraps, straps, bolts"
+  ],
+  "left": [
+   "stock grain stretches at the butt"
+  ]
+ },
+ "w62_skirmisherdualstack": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "slab-sided body with step flanges that stood out as dark ledges",
+   "trigger guard filled with pale backdrop"
+  ],
+  "done": [
+   "body rebuilt as one clean form with zoned widths (upper, frame, grip, guard)",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle"
+  ],
+  "left": [
+   "top panel art is faint"
+  ]
+ },
+ "w63_riotpump": {
+  "before": 6,
+  "after": 8,
+  "faults": [
+   "slab-sided body with step flanges that stood out as dark ledges",
+   "trigger guard filled with pale backdrop",
+   "muzzle broken into shards"
+  ],
+  "done": [
+   "body rebuilt as one clean form with zoned widths (upper, frame, grip, guard)",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle",
+   "round barrel and tube cap, ribbed top rail"
+  ],
+  "left": [
+   "rear guard art smears slightly underneath"
+  ]
+ },
+ "w64_coachgun": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "half-finished barrel skin with a diagonal tear",
+   "loose plate on one side",
+   "trigger guard filled with pale backdrop"
+  ],
+  "done": [
+   "body rebuilt as one clean form with zoned widths (upper, frame, grip, guard)",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle",
+   "two turned barrels with ribs, wooden fore-end, hammers, butt plate"
+  ],
+  "left": [
+   "barrels stay one above the other, as on the sheet's side view"
+  ]
+ },
+ "w66_drumsweeper": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "ragged stock top and handle",
+   "broken muzzle",
+   "pale stock and guard fill"
+  ],
+  "done": [
+   "body rebuilt as one clean form with zoned widths (upper, frame, grip, guard)",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle",
+   "round banded drum, new carry handle, open stock"
+  ],
+  "left": [
+   "one pale patch behind the drum",
+   "handle colour is plainer than the stock"
+  ]
+ },
+ "w67_bullpupbreacher": {
+  "before": 4,
+  "after": 9,
+  "faults": [
+   "slab-sided body with step flanges that stood out as dark ledges",
+   "trigger guard filled with pale backdrop",
+   "many loose upright ledges"
+  ],
+  "done": [
+   "body rebuilt as one clean form with zoned widths (upper, frame, grip, guard)",
+   "guard opened, with a separate trigger",
+   "round barrel end with a real dark bore, seated sights and pins",
+   "hidden flash re-parked inside the narrower body, Fire clip re-aimed to the muzzle",
+   "open stock, slotted muzzle, top rail"
+  ],
+  "left": []
+ },
+ "w68_swatauto12": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "round orange tip, separate light and tube",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w69_leverhunter": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "real brass lever loop, brass butt plate",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "short dark strip above the wrist",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w70_salvagescattergun": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "modelled shells in the side carrier",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w71_tigerpump": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "open skeleton stock",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w72_quadbarrelhammer": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "chrome toned down so detail shows",
+   "separate grip",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "darker than the sheet's chrome",
+   "old barrels kept: blotchy muzzle rings",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w73_rotaryshellslinger": {
+  "before": 5,
+  "after": 7,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "round drum",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "old barrels kept: streaky skin",
+   "block behind the barrels is plain",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w74_trenchsweeper": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "real round drum magazine",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "heat-shield holes are painted, not cut",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w75_whirlwindminigun": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "carry handle opened, modelled rounds in the feed window, barrel collar",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "old barrels kept: pale painted patches",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w76_vulcancompact": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "six bored barrels",
+   "drawn hairlines painted out",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "feed belt is only painted",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w77_pintleheavymg": {
+  "before": 4,
+  "after": 7,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "turned pedestal with bolts",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "pedestal tilts with the gun in Inspect (one bone)",
+   "shroud holes painted",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w78_tripodgatling": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "real three-leg tripod, eight brass barrels, crank",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "tripod tilts with the gun in Inspect (one bone)",
+   "legs are plain brown",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w79_scrapchaingun": {
+  "before": 5,
+  "after": 7,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "clamp plates round the barrels",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "clamp plates and front block are flat brown",
+   "old barrels kept",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w80_supportsquadgun": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "splayed two-leg bipod",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w81_bunkerbusterhmg": {
+  "before": 4,
+  "after": 7,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "round shroud and cone",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "small sight and lug at the front collar look thin",
+   "magazine edge wavy",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w82_riotrotary": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "eight-barrel cluster, separate foregrip",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w83_alleysmg": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "round drum, open wire stock",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w84_courierpdw": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "grip, magazine and stock separated",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w85_mobdrumsmg": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "round drum",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "small ragged bits under the stock",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w86_ravensuppressedsmg": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "round suppressor, rail, sight lenses",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w87_dustersmg": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "modelled side pipes, open stock",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "clamps on the barrel are blocky from the front",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w88_hawkeyemicrosmg": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "rail, orange guard and pad",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "front sight block is plain from the front",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w89_urbancobrapdw": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "round light with lens, rail",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "front sight block is stepped",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w90_fieldmastertrenchsmg": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "round shroud",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "shroud holes painted",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w91_sentinelbattlerifle": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "round scope with lenses and turrets",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w92_skyfallcarbine": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "optic with glass",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "optic is solid, not see-through",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w93_tankhunteratlauncher": {
+  "before": 3,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "grip housing kept and closed off",
+   "openings cut",
+   "true round tube, turned bored front collar, flared rear, bands, conduits, sling loops",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "flip sight still from the old mesh",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w94_pyreflamethrower": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "round fuel tank and nozzle, glowing pilot flame, hoses",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "flame is a simple cone and does not flicker",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w96_thumpergrenadelauncher": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "round tube with deep bore, bolts",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "small dents in the stock wrist",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w97_boomstickdmr": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "round scope and barrel",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "grip foot slightly ragged",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w98_hexpumplauncher": {
+  "before": 4,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "round main tube and lower tube, rail",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w99_hunterlongshot": {
+  "before": 5,
+  "after": 8,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "round scope and barrel, bolt handle",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "pistol grip small",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ },
+ "w100_pioneerlonggun": {
+  "before": 5,
+  "after": 7,
+  "faults": [
+   "trigger guard, stock and grip openings filled with the sheet's pale backdrop",
+   "body too wide, stepped slabs and smeared front/top picture",
+   "square or picture-painted muzzle"
+  ],
+  "done": [
+   "rebuilt side outline as bevelled slabs with real openings, at sensible widths",
+   "round barrel and bored muzzle, trigger and guard, butt pad",
+   "octagonal barrel, sights, ramrod, new guard",
+   "resting muzzle flash moved to where the body fully hides it"
+  ],
+  "left": [
+   "barrel joint at the muzzle band is simple",
+   "shelf of stock behind the grip looks abrupt",
+   "some outline edges still slightly wavy (traced from the sheet)",
+   "underside is plain, tinted steel",
+   "both sides wear the same picture"
+  ]
+ }
+}

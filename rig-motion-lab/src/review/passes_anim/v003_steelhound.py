@@ -1,0 +1,30 @@
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _vehicles_tank import *
+m = Tank('v003_steelhound')
+h = Sheet(m.id); z, y = h.z, h.y; W = [(u, 260) for u in (488, 543, 597, 652, 706, 761, 815)]
+m.setup(h, [(u, r, 25.5) for u, r in W], (425, 222, 25), (872, 229, 25.5), 1.74, .64, 1.5, 1.98, t=.1, pitch=.155)
+rl = [z(790), y(212), 11 * h.s['side']]
+for sg, sd in ((1, 'L'), (-1, 'R')): m.wheel('roller.' + sd, [sg * 1.7, rl[1], rl[0]], rl[2], 0, 'body', s=[a & b for a, b in zip(m.whole(lambda V: (np.abs(V[:, 0] - sg * 1.7) < .22) & (np.hypot(V[:, 1] - rl[1], V[:, 2] - rl[0]) < rl[2] * 1.05)), m.on('body'))])
+m.hull_([0, 1.0, z(650)])
+yg = y(102); reg = m.whole(lambda V: (V[:, 1] > y(133.5)) & (np.abs(V[:, 0]) < 1.74) & (V[:, 2] > z(781)) & ((V[:, 2] < z(546)) | ((np.abs(V[:, 0]) < .92) & (V[:, 1] > yg - .55)))); m.joint('turret', 'hull', [0, y(126), z(655)], Y, [a & b for a, b in zip(reg, m.on('hull'))])
+gun = m.whole(lambda V: (np.abs(V[:, 0]) < .9) & (np.abs(V[:, 1] - yg) < .47) & (V[:, 2] > z(545) - .2), mats=lambda n: 'MAT_V01' not in n); m.joint('gun', 'turret', [0, yg, z(556)], X, [a & b for a, b in zip(gun, m.on('turret'))])
+bar = m.whole(lambda V: (np.hypot(V[:, 0], V[:, 1] - yg) < .27) & (V[:, 2] > z(518) - .05)); m.joint('barrel', 'gun', [0, yg, z(518)], X, [a & b for a, b in zip(bar, m.on('gun'))]); m.cyl([0, yg, z(535)], [0, yg, z(494)], .14, bone='gun', segs=18, color=(.085, .08, .05), rough=.65, metal=.25); m.bone('flash', 'barrel', [0, yg, z(320)])
+ty = y(65.5); g2 = m.whole(lambda V: (np.abs(V[:, 0] + .46) < .28) & (V[:, 1] > ty + .3) & (V[:, 2] > z(700))); m.joint('mg', 'turret', [-.52, ty + .5, z(658)], Y, [a & b for a, b in zip(g2, m.on('turret'))]); print('mg', m.n(m.on('mg')), 'gun', m.n(m.on('gun')), m.n(m.on('barrel')), 'turret', m.n(m.on('turret')))
+m.lidded('hatch', [.6, ty + .063, z(668)], .38, hinge='right'); m.aerial('aerial', ([.85, ty - .15, z(765)], [1.2, 9, z(730)]))
+A = lambda f: dict(aerial=dict(rot=lambda t: np.asarray(f(t), float) * X)); M = lambda a, b=0.: dict(mg=dict(rot=vec(b, a)))
+# exhaust stacks tremble with the old engine
+ex = []
+for s, n in ((1, 'pipe.L'), (-1, 'pipe.R')): q = m.whole(lambda V: (V[:, 0] * s > 1.15) & (V[:, 0] * s < 1.75) & (V[:, 2] < z(897)) & (V[:, 1] > y(180)) & (V[:, 1] < y(104))); ex.append(m.joint(n, 'hull', [1.42 * s, y(178), z(905) - .1], X, [a & b for a, b in zip(q, m.on('hull'))]))
+E_ = lambda a: {n: dict(rot=lambda t, i=i: noise(t, 2., a, 40 + i, 14) * X + noise(t, 2., a, 50 + i, 14) * Z) for i, n in enumerate(ex)}
+T = 8.; m.play('Idle', T, m.merge(m.rock(lambda t: (wave(t, .4, .0035) + noise(t, T, .003, 3)) * Y, lambda t: wave(t, .4, .05, .2) * X + noise(t, 2., .06, 8, 10) * Z), E_(.8), dict(gun=dict(rot=lambda t: noise(t, T, .4, 5) * X)), M([(0, 0), (1, 0), (2.5, 28), (4, 28), (6, -20), (7, -20), (8, 0)]), A(lambda t: wave(t, .4, 1.2) + noise(t, T, 1., 7))), sound='engine')
+T = 7.; f, v = m.drive(T, 2.0); m.play('March', T, m.merge(m.run(f, dur=T), m.bumps(f, .05, seed=9), E_(1.), m.rock(lambda t: (m.bh(t) + wave(t, .5, .004)) * Y, lambda t: m.bp(t) * 1.2 * X + noise(t, T, .8, 6, 7) * Z), dict(gun=dict(rot=lambda t: -m.bp(t) * .5 * X + noise(t, T, .5, 12, 8) * X), turret=dict(rot=lambda t: noise(t, T, 1., 8) * Y)), M(lambda t: wave(t, T, 10)), A(lambda t: -6 + 4 * m.bp(t - .1) + noise(t, T, 3.5, 9, 10))), speed=v, sound='engine')
+# backs off its ground position: tracks run in reverse, the gun stays on the target
+T = 7.; f0, v = m.drive(T, 1.5); f = lambda t: m.exact - f0(t); m.play('Reverse', T, m.merge(m.run(f, dur=T), m.rock(lambda t: wave(t, .5, .005) * Y, lambda t: noise(t, T, .6, 6, 9) * X + noise(t, T, .6, 5, 7) * Z), E_(1.), dict(turret=dict(rot=lambda t: wave(t, T, 18) * Y), gun=dict(rot=lambda t: (-2 + noise(t, T, .8, 9, 8)) * X)), A(lambda t: 4 + noise(t, T, 3, 9, 10))), speed=-v, sound='engine')
+T = 11.; tw = lambda t: at(t, [(0, 0), (.4, 0), (1., 9), (1.3, 8), (3.8, 55), (4.1, 53), (5., 53), (8.6, -44), (8.9, -42), (9.3, -42), (10.8, 0)])
+m.play('Hand Crank Traverse', T, m.merge(dict(turret=dict(rot=lambda t: (tw(t) + wave(t, .5, .25) * np.clip(np.abs(tw(t + .1) - tw(t - .1)), 0, 1)) * Y), gun=dict(rot=vec([(0, 0), (4.1, 0), (5., -10), (5.4, -9), (8.4, 2), (9.4, 2), (10.6, 0)]))), M(lambda t: -tw(t) * .5), m.rock(rot=lambda t: wave(t, .4, .05) * X), E_(.7), A(lambda t: (tw(t) - tw(t - .2)) * .3 + wave(t, .4 if False else .5, .6))), sound='clack', soundAt=.4)
+T = 5.; t0 = 1.2; sp = lambda t, a, f=1.05, d=1.7: spring(t, t0, a, f, d)
+m.play('Fire', T, m.merge(dict(barrel=dict(move=[(t0, (0, 0, 0)), (t0 + .07, (0, 0, -.75), 'out'), (t0 + .22, (0, 0, -.72)), (t0 + 1.7, (0, 0, 0))]), gun=dict(rot=lambda t: (at(t, [(0, 0), (.9, -4), (3.4, -4), (4.6, 0)]) - sp(t, 1.6, 2., 4)) * X), flash=dict(move=[(0, (0, 0, 0)), (t0, (0, 0, 0)), (t0 + .01, (0, 0, .5), 'hold'), (t0 + .1, (0, 0, .5)), (t0 + .11, (0, 0, 0), 'hold')]), hatch=dict(rot=lambda t: np.abs(sp(t, 4, 2.4, 4)) * -Z)), M(lambda t: sp(t, 7, 2.2, 2.4), lambda t: sp(t, -5, 2.6, 2.4)), E_(1.), m.rock(lambda t: -sp(t, .16) * Z, lambda t: -sp(t, 2.4) * X), A(lambda t: sp(t, -22, 1.5, 1.1))), loop=False, sound='boom', soundAt=t0)
+sh = [1.0 + .16 * i for i in range(6)] + [2.5 + .16 * i for i in range(7)]; T = 5.
+m.play('Roof Gun', T, m.merge(dict(mg=dict(rot=lambda t: at(t, [(0, 0), (.9, 46), (2.2, 40), (2.45, 5), (3.6, -6), (4.7, 0)]) * Y + (at(t, [(0, 0), (.8, -16), (3.5, -9), (4.5, 0)]) + sum(spring(t, s, -1.3, 7, 14) for s in sh)) * X, move=lambda t: sum(at(t, [(s - .005, 0), (s + .03, -.06, 'out'), (s + .13, 0)]) for s in sh) * Z)), E_(.7), m.rock(rot=lambda t: wave(t, .5, .05) * X)), loop=False, sound='shot', soundAt=1.)
+m.play('Loader Hatch', 6., m.merge(m.hinge(hatch=[(.3, 0), (1.7, 118, 'back'), (4.3, 118), (5.3, 0, 'in')]), E_(.7), M([(2, 0), (3, 60), (4, 60), (5.4, 0)]), m.rock(rot=lambda t: wave(t, .5, .05) * X)), loop=False, sound='clack', soundAt=.4)
+m.finish('Idle', 'March', 'Reverse', 'Hand Crank Traverse', 'Fire', 'Roof Gun', 'Loader Hatch')

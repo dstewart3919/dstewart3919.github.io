@@ -1,0 +1,11 @@
+from _propsC_kit import *
+g = Gun('w21_marauderdmr'); g.trigger(61); lo, hi = g.mag([2, 29, 53], neck=.03, up=[0, 1, 0], wide=.85)
+g.mv('top', g.ids(9, 36, 48, 19, 25, 57)); g.mv('side', [91, 92]); g.mv('sight', g.ids(20, 22, 59, y=(.38, .47), z=(.322, .36)), [0, .384, .334])
+g.port((-.0595, .0195, .3405, .3635), depth=.0025)
+g.fire('Fire', [.06], 1.0, kick=7, back=.026, f=3, d=7, cyc=.1, out=.15)
+g.fire('Quick Pair', [.06, .32], 1.35, kick=6, back=.024, f=3.2, d=7.5, climb=2, yaw=1.5, cyc=.1, out=.15)
+g.swap('Swap Drum', 'pull', 2.8, .12, (-10, 18, -10), .09, twist=14, side=.03)
+g.rack('Rack Bolt', 2., (-5, 20, 8), n=2)
+g.play('Dial the Scope', 2.6, join({'weapon': g.carry(2.6, (4, 28, 12), (0, .02, 0), .5, .5, [(.85, (0, 0, .7)), (1.1, (0, 0, .7))])}, g.dialkeys('top', [(.75, 30), (1., 60), (1.95, 0)]), g.dialkeys('side', [(1.35, 40), (1.6, 80), (2.05, 0)], 'x')), loop=False, sound='clack', soundAt=.8)
+g.play('Flip Front Sight', 2.2, {'sight': dict(rot=[(0, O), (.5, O), (.72, (-88, 0, 0), 'in'), (.8, (-82, 0, 0)), (.88, (-86, 0, 0)), (1.35, (-86, 0, 0)), (1.6, (3, 0, 0), 'snap'), (1.7, O)]), 'weapon': g.carry(2.2, (-3, 36, 4), (0, .03, 0), .4, .4, [(.72, (.8, 0, 0)), (1.5, (-.8, 0, 0))])}, loop=False, sound='clack', soundAt=.72)
+g.done('Fire', 'Quick Pair', 'Swap Drum', 'Rack Bolt', 'Dial the Scope', 'Flip Front Sight')

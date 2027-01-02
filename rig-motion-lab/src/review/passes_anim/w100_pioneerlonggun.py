@@ -1,0 +1,11 @@
+from _propsC_kit import *
+g = Gun('w100_pioneerlonggun'); g.trigger(27); g.mv('cock', [6, 9, 22], [0, .409, -.1]); g.mv('rod', [29], None)
+def lock(c, f, h=None): return {'cock': dict(rot=[(0, O), (c, O), (c + .22, (-46, 0, 0)), (c + .28, (-42, 0, 0)), (f, (-42, 0, 0)), (f + .035, (12, 0, 0), 'in'), (f + .1, (6, 0, 0)), (f + .4, O)])}
+tr = lambda f: {'trigger': dict(rot=[(0, O), (f - .12, O), (f - .01, (15, 0, 0)), (f + .12, (15, 0, 0)), (f + .25, O)])}
+g.fire('Fire', [.68], 2.2, kick=13, back=.05, f=1.8, d=4.5, sound='boom', ex=join(lock(.05, .6), tr(.6)), add={'rot': lambda t: -X * 1.5 * spring(t, .2, 1, 3, 6) + X * 1. * spring(t, .6, 1, 7, 10)})
+g.fire('Hang Fire', [2.1], 3.8, kick=14, back=.055, f=1.7, d=4.2, sound='boom', ex=join(lock(.05, .55), tr(.55)), add={'rot': lambda t: X * 1.5 * spring(t, .55, 1, 6, 9) + pulse(t, .9, 2.12, .45, .06) * v(-10, 22, 12) + pulse(t, .95, 2.1, .3, .1) * np.hstack([noise(t, 3.8, 1, 1), noise(t, 3.8, 1.5, 2), noise(t, 3.8, 1, 3)]), 'move': lambda t: Y * .04 * pulse(t, .9, 2.15, .45, .08)})
+g.play('Cock and Release', 2.3, join({'cock': dict(rot=[(0, O), (.5, O), (.72, (-24, 0, 0)), (.8, (-22, 0, 0)), (1.0, (-46, 0, 0)), (1.06, (-42, 0, 0)), (1.5, (-42, 0, 0)), (1.85, O)]), 'weapon': g.carry(2.3, (-8, 26, 12), (0, .05, 0), .4, .45, [(.72, (-1.5, 0, 0)), (1., (-1.5, 0, 0)), (1.84, (1, 0, 0))]), 'trigger': dict(rot=[(0, O), (1.4, O), (1.5, (10, 0, 0)), (1.85, (10, 0, 0)), (1.95, O)])}), loop=False, sound='clack', soundAt=1.)
+b = .0355; f = .255
+g.play('Ram the Charge', 4.4, {'rod': dict(move=[(0, O), (.6, O), (1.05, (0, -.002, f)), (1.25, (0, b, f + .01)), (1.65, (0, b, .06), 'in'), (1.85, (0, b, .15)), (2.05, (0, b, .045), 'in'), (2.25, (0, b, .14)), (2.42, (0, b, .04), 'in'), (2.55, (0, b, .04)), (2.95, (0, b, f + .01)), (3.15, (0, -.002, f)), (3.7, O, 'in')]), 'weapon': g.carry(4.4, (-9, 16, 6), (0, .05, -.1), .5, .6, [(1.64, (2.5, 0, 0), 4, 8), (2.05, (3, 0, 0), 4, 8), (2.42, (3.5, 0, 0), 4, 8), (3.7, (2, 0, 0), 4, 8)])}, loop=False, sound='clack', soundAt=2.05)
+g.look('Inspect', [(.8, (-6, 34, 22), (0, .05, 0)), (1.8, (-5, 28, 18), (0, .05, 0)), (2.6, (5, -30, 18), (0, .05, 0)), (3.4, (4, -26, 14), (0, .05, 0))])
+g.done('Fire', 'Hang Fire', 'Ram the Charge', 'Cock and Release', 'Inspect')

@@ -35,6 +35,7 @@
     } catch (e) { H.toast(e && e.code === 'declined' ? 'Save cancelled.' : 'Could not save ' + filename + (e && e.message ? ': ' + e.message : ''), 5000); }
   }
 
+  H.saveFile = saveFile;
   // ------------------------------------------------------------------ workspace switching
   const panes = { gen: $('w-gen'), rig: $('w-rig'), motion: $('w-motion') };
   function setMode(mode) {
@@ -100,7 +101,7 @@
     const ibm = new Float32Array(nj * 16); J.forEach((j, i) => { const o = i * 16; ibm[o] = ibm[o + 5] = ibm[o + 10] = ibm[o + 15] = 1; ibm[o + 12] = -j.pos[0]; ibm[o + 13] = -j.pos[1]; ibm[o + 14] = -j.pos[2]; });
     const data = new Float32Array(nj * 16);
     const tex = H.tex2D(4, nj, data, { internal: gl.RGBA32F, type: gl.FLOAT, min: gl.NEAREST, mag: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE });
-    m.nodes = nodes; m.meshes = [prims]; m.skins = [{ joints: J.map((_, i) => i), ibm, data, tex }];
+    m.nodes = nodes; m.meshes = [prims]; m.lods = null; m.skins = [{ joints: J.map((_, i) => i), ibm, data, tex }];
     const roots = [...nodes.keys()].filter(i => nodes[i].parent < 0);
     m.order = []; (function walk(list) { for (const i of list) { m.order.push(i); walk(nodes[i].children); } })(roots);
     const N = nodes.length, mk = () => ({ t: new Float32Array(N * 3), r: new Float32Array(N * 4), s: new Float32Array(N * 3) });

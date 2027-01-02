@@ -1,0 +1,27 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes_anim')
+from _propsA_kit import *
+m = Prop('w02_hivespitter'); m.keep('Display')
+F = {6: (-.05, -.06), 7: (-.05, .06), 8: (-.03, -.09), 9: (-.03, .09), 10: (.03, -.09), 11: (.03, .09), 12: (.05, -.06), 13: (.05, .06)}
+skin = m.sel(parts=[0, 22, 24, 14, 15, 16, 17, 18, 19, 20, 21])
+m.bend('jaw.T', 'weapon', [0, .43, .36], Z, .07, (1, .418, .432), skin); m.bend('jaw.B', 'weapon', [0, .285, .33], Z, .09, (1, .297, .28), skin)
+for i, r in F.items(): m.loose(f'fang{i}', [i], parent='jaw.T' if r[1] > .07 else 'jaw.B' if r[1] < -.07 else 'weapon', where='back')
+for i, (a, b) in enumerate(((19, 16), (20, 15), (21, 14), (18, 17))): m.loose(f'barb{i}.L', [a], where='in'); m.loose(f'barb{i}.R', [b], where='in')
+m.loose('throat', [4], [0, .355, .4])
+GZ = (-.4, -.2, -.04, .11, .27)                                          # the gulp runs along these rings
+for i, z in enumerate(GZ): m.blob(f'ring{i}', [0, .33, z], [.17, .17, .13], s=skin, flat=.3)
+m.blob('brood', [0, .272, .147], [.17, .1, .15], s=skin)
+B = [f'barb{i}.{s}' for i in range(4) for s in 'LR']
+def barbs(f, lag=.09): return {b: dict(rot=lambda t, i=int(b[4]), x=1 if b[-1] == 'L' else -1: -out((x, 0), 1) * f(np.asarray(t) - i * lag)) for b in B}
+def fangs(f, lag=.02): return {f'fang{i}': dict(rot=lambda t, r=r, d=j * lag: out(r, 1) * f(np.asarray(t) - d)) for j, (i, r) in enumerate(F.items())}
+def jaws(f): return {'jaw.T': dict(rot=lambda t: -X * f(t)), 'jaw.B': dict(rot=lambda t: X * f(t))}
+def wavey(T0, dt, a, w=.16): return {f'ring{i}': dict(scale=lambda t, i=i: 1 + v3(a, a, 0) * sum(bump(t, q + i * dt, w) for q in T0)) for i in range(5)}
+m.play('Idle', 8, {'weapon': m.hover(8, 1, 3), **{f'ring{i}': dict(scale=lambda t, i=i: 1 + v3(.05, .05, 0) * breath(np.asarray(t) - .18 * i, 4)) for i in range(5)}, 'brood': dict(scale=lambda t: 1 + v3(.05, .07, .03) * (breath(t, 2) + .8 * pbump(t, 8, 5.5, .2))), **jaws(lambda t: 3 * breath(t, 4) + 5 * pbump(t, 8, 6.2, .5)), **fangs(lambda t: 6 * pbump(t, 4, 1.2, .35) - 3, .11), **barbs(lambda t: 5 * breath(t, 4))}, glow=[(0, .8), (1, 1.15), (2, .8), (3, 1.15), (4, .8), (5.4, 1.5), (6, .8), (7, 1.15), (8, .8)])
+S = [.75]; k = m.shot(S, .045, 6, 2.4, 6)
+m.play('Fire', 1.8, {'weapon': dict(rot=plus(k['rot'], lambda t: X * 4 * bump(t, .55, .3)), move=k['move']), **wavey([.12], .13, .2), 'brood': dict(scale=lambda t: 1 + v3(.1, .16, .06) * (bump(t, .1, .16) - bump(t, .4, .25))), **jaws(curve([(0, 0), (.6, 9), (.75, 17), (.95, -2), (1.7, 0)])), **fangs(curve([(0, 0), (.55, -8), (.75, 22, 'snap'), (1.0, -3), (1.6, 0)])), **barbs(lambda t: 25 * bump(np.asarray(t), .75, .3), -.02), 'throat': dict(scale=lambda t: 1 + v3(.35, .35, .3) * (bump(t, .68, .2) - bump(t, .85, .12))), 'flash': m.flash(S, [0, .355, .5])}, loop=False, sound='whoosh', soundAt=.72, glow=[(0, 1), (.7, 2.4), (.78, 2.6), (.95, .5), (1.8, 1)])
+R = [.35, .7, 1.05]; k = m.shot(R, .02, 2.2, 4, 9, 1.4)
+m.play('Triple Spit', 1.9, {'weapon': k, **wavey([a - .32 for a in R], .07, .1, .1), **jaws(lambda t: sum(11 * bump(t, a, .12) for a in R)), **fangs(lambda t: sum(14 * bump(t, a, .1) for a in R)), 'brood': dict(scale=lambda t: 1 - v3(.05, .09, .02) * sum(bump(t, a - .18, .12) for a in R)), 'throat': dict(scale=lambda t: 1 + v3(.3, .3, 0) * sum(bump(t, a - .05, .09) for a in R)), **barbs(lambda t: 14 * pulse(t, .2, 1.6, .2, .3)), 'flash': m.flash(R, [0, .355, .49], .04)}, loop=False, sound='hiss', soundAt=.33, glow=[(0, 1), (.35, 2), (.5, .8), (.7, 2), (.85, .8), (1.05, 2.2), (1.3, .5), (1.9, 1)])
+kick = lambda t: sum(a * pbump(t, 6, c, w) for a, c, w in ((1, .8, .14), (-.6, 1.05, .12), (.9, 2.5, .12), (1, 2.75, .12), (.7, 4.3, .2), (-.5, 4.65, .15)))
+m.play('Brood Stir', 6, {'weapon': dict(rot=lambda t: np.hstack([wave(t, 6, -2, .1), wave(t, 6, 3), kick(t) * 1.6]), move=lambda t: np.hstack([kick(t) * .002, kick(t) * -.003, 0 * kick(t)])), 'brood': dict(scale=lambda t: 1 + v3(.08, .12, .05) * breath(t, 3) + v3(.05, .1, .02) * kick(t), rot=lambda t: np.hstack([0 * kick(t), 0 * kick(t), kick(np.asarray(t) - .06) * 6]), move=lambda t: np.hstack([kick(t) * .006, -.004 * kick(np.asarray(t) - .1), .006 * kick(np.asarray(t) - .15)])), 'ring2': dict(scale=lambda t: 1 + v3(.04, .04, 0) * breath(t, 3)), 'ring3': dict(scale=lambda t: 1 + v3(.06, .05, 0) * breath(t, 3, .05)), **barbs(lambda t: 6 * breath(t, 3) + 8 * np.abs(kick(t))), **jaws(lambda t: 3 * breath(t, 3))}, sound='thud', soundAt=.8, glow=[(0, .7), (.8, 1.9), (1.2, .8), (2.5, 1.7), (2.75, 2), (3.2, .8), (4.3, 1.8), (4.9, .8), (6, .7)])
+h = lambda t: pulse(t, .15, 2.0, .25, .5)
+m.play('Hiss', 2.5, {'weapon': dict(rot=lambda t: h(t) * (v3(-9, 0, 0) + np.hstack([noise(t, .5, .8, 3), noise(t, .5, 1, 5), noise(t, .5, 1, 6)])), move=lambda t: h(t) * v3(0, .025, -.02)), **jaws(lambda t: 24 * h(t) + 2 * wave(t, .11) * h(t)), **fangs(lambda t: 20 * h(t) + 3 * wave(t, .13) * h(t), .03), **barbs(lambda t: 32 * h(t) + 4 * wave(t, .1) * h(t), .05), **{f'ring{i}': dict(scale=lambda t, i=i: 1 + v3(.09, .09, 0) * h(np.asarray(t) + .1 * i) * (1 + .3 * wave(t, .2, 1, i * .2))) for i in range(5)}, 'throat': dict(scale=lambda t: 1 + v3(.25, .25, .2) * h(t))}, loop=False, sound='hiss', soundAt=.25, glow=[(0, 1), (.4, 2), (1.7, 1.8), (2.5, 1)])
+m.done(['Idle', 'Fire', 'Triple Spit', 'Brood Stir', 'Hiss'], ['upper and lower jaw', '8 fangs', '8 barbs', '5 gulping rings along the body', 'brood sac with its glass', 'lit throat'])

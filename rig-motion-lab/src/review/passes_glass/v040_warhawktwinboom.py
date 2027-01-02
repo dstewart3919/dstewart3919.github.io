@@ -1,0 +1,11 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes_glass')
+from _vehicles_kit import *
+m = Veh('v040_warhawktwinboom')
+m.gone([63, 64])
+m.canopy([14], e=1.2, seats=2, inset=.15, nmin=-.9, skirt=.6, railcol=(.09, .1, .05), tint=(.86, .92, .84), helmet=(.05, .06, .03))
+m.navs()
+m.fintip()
+m.beacon(0)
+m.landing(2.9)
+m.burner([3.29, 3.93, -3.48], .32, mirror=True, strength=3, rings=0)
+m.save()

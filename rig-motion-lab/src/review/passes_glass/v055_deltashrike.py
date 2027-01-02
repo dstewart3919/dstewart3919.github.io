@@ -1,0 +1,10 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes_glass')
+from _vehicles_kit import *
+m = Veh('v055_deltashrike')
+m.canopy([15], tint=(.84, .76, .55), helmet=(.3, .2, .02), suit=(.022, .022, .025), glow=(1, .55, .1), accent=(1, .15, .05))
+m.navs()
+m.burner([.94, 2.93, -5.69], .33, mirror=True)
+m.fintip(col=AMBER)
+m.beacon(-.6)
+m.landing(1.1)
+m.save()

@@ -1,0 +1,11 @@
+from _propsC_kit import *
+g = Gun('w99_hunterlongshot'); g.trigger(43); g.mv('handle', [48, 49], [0, .358, -.175]); g.cyl([0, .358, -.05], [0, .358, -.196], .0075, bone='handle', segs=18, **STEEL); g.cyl([.004, .358, -.1755], [.022, .3575, -.1755], .0042, bone='handle', segs=12, **STEEL)
+g.mv('top', [12, 15, 40, 4, 22, 33]); g.mv('side', [46, 47]); g.case([0, .352, -.09], r=.0042, L=.045, name='shell'); g.port((-.128, -.061, .3515, .3655), depth=.0015)
+g.fire('Fire', [.08], 2.1, kick=8, back=.036, f=2.2, d=5.2, bolt=False, ex=g.boltact(.7, .8, 62, .07), add=g.boltadd(.7, .8, 1.2), lag=.92, out=.12)
+g.play('Work the Bolt', 1.8, join({'weapon': g.carry(1.8, (-7, 20, 14), (0, .03, 0), .35, .4, g.boltbump(.42, 1., 1.6))}, g.boltact(.42, 1., 62, .07), {'case': g.casekeys([.8], .12)}), loop=False, sound='clack', soundAt=.85)
+L = [1.0, 1.42, 1.84]; H = {'handle': dict(rot=[(0, O), (.45, O), (.62, (0, 0, 62)), (2.62, (0, 0, 62)), (2.78, O, 'in')], move=[(0, O), (.62, O), (.82, (0, 0, -.07), 'out'), (2.35, (0, 0, -.07)), (2.6, O, 'in')]), 'bolt': dict(move=[(0, O), (.62, O), (.82, (0, 0, -.058), 'out'), (2.35, (0, 0, -.058)), (2.6, O, 'in')], scale=[(0, (1, 1, 1)), (.62, (1, 1, 1)), (.64, (g.inw, 1, 1)), (2.58, (g.inw, 1, 1)), (2.6, (1, 1, 1))])}
+g.play('Load Rounds', 3.3, join({'weapon': g.carry(3.3, (-6, 14, 18), (0, .04, 0), .4, .5, [(.8, (-3, 0, 0), 3, 7)] + [(x + .36, (1.2, 0, -1.4), 5, 10) for x in L] + [(2.6, (3, 0, 0), 4, 7)])}, H, g.shellkeys(L, (.11, .03, -.01), (.035, .004, 0), .4, (0, 25, 0))), loop=False, sound='clack', soundAt=2.6)
+g.play('Dial the Scope', 2.9, join({'weapon': g.carry(2.9, (3, 26, 14), (0, .02, 0), .5, .5, [(.82, (0, 0, .7)), (1.05, (0, 0, .7)), (1.28, (0, 0, .7))])}, g.dialkeys('top', [(.75, -22), (.98, -44), (1.21, -66), (2.2, 0)]), g.dialkeys('side', [(1.55, 30), (1.78, 60), (2.3, 0)], 'x')), loop=False, sound='clack', soundAt=.8)
+aim = {'rot': lambda t: pulse(t, 0, 2.3, .6, .3) * (np.hstack([noise(t, 3.5, 1., 11, 4), noise(t, 3.5, 1.4, 12, 4), noise(t, 3.5, .5, 13, 4)]) * (1 - .85 * ramp(t, 1.4, 1.9)) + Y * 5 * (1 - ramp(t, .5, 1.6))), 'move': lambda t: Y * .007 * wave(t, 1.7) * (1 - ramp(t, 1.3, 1.8))}
+g.fire('Hold and Fire', [2.3], 3.6, kick=8.5, back=.038, f=2.1, d=5, bolt=False, case=False, add=aim, press=.35)
+g.done('Fire', 'Work the Bolt', 'Load Rounds', 'Hold and Fire', 'Dial the Scope')

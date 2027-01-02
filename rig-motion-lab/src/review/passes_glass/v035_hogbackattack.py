@@ -1,0 +1,10 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes_glass')
+from _vehicles_kit import *
+m = Veh('v035_hogbackattack')
+m.canopy([11], tint=(.86, .92, .84), helmet=(.05, .06, .03))
+m.navs()
+m.burner([1.47, 4.16, -5.96], .3, mirror=True, strength=3, rings=1)
+m.fintip()
+m.beacon(1)
+m.landing(1.35)
+m.save()

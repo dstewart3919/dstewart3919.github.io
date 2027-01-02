@@ -1,0 +1,25 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes_anim')
+from _propsA_kit import *
+m = Prop('w35_singularityrail'); m.keep('Display'); CY = .375; VI = (1.3, .3, 1.9)
+m.loose('ring', [1], [0, CY, .575])
+LU = {'lug.BR': ([3, 7], (-1, -1)), 'lug.TR': ([4, 8], (-1, 1)), 'lug.TL': ([6, 10], (1, 1)), 'lug.BL': ([5, 9], (1, -1))}
+for n, (p, r) in LU.items(): m.loose(n, p, [r[0] * .056, CY + r[1] * .056, .606], 'ring')
+for s, p, x in (('L', [22, 24, 26], 1), ('R', [21, 23, 25], -1)): m.loose('dial.' + s, p, [x * .075, .369, -.375])
+m.cyl([0, CY, .43], [0, CY, .53], .035, bone='weapon', color=(.04, .04, .05), rough=.35, metal=.85)                                    # the throat the ring floats round
+for q in (.505, .519): m.cyl([0, CY, q], [0, CY, q + .005], .0365, bone='weapon', color=(.8, .3, 1), glow=VI)
+s = m.window([-.12, .2, -.147], [.12, .269, .002], normal=0); m.cut('cell', s, [0, .265, -.07], -Y, .055, .002)
+m.box([0, .286, -.07], [.045, .05, .1], bev=.004, bone='cell', color=(.05, .05, .06), rough=.4, metal=.8)
+for z in (-.1, -.07, -.04): m.box([0, .294, z], [.05, .022, .012], bev=.002, bone='cell', color=(.8, .3, 1), glow=VI)
+DR = {}
+for x, q in ((1, 'L'), (-1, 'R')): a, b = (.02, .13) if x > 0 else (-.13, -.02); DR['fin.' + q] = m.door('fin.' + q, [a, .3, .13], [b, .336, .33], x, 'bottom', .018, VI, 8)
+def lugs(f): return {n: dict(move=lambda t, r=r: unit(v3(*r, 0)) * f(t)) for n, (p, r) in LU.items()}
+def fins(f): return {n: dict(rot=lambda t, a=a: a * f(t)) for n, a in DR.items()}
+gy = lambda t, T, a: np.hstack([wave(t, T, a), wave(t, T, a, .25), 0 * wave(t, T)])                                                    # the ring wobbles like a gyroscope
+m.play('Idle', 8, {'weapon': m.hover(8, .5, 191), 'ring': dict(rot=lambda t: gy(t, 4, 1.6), move=lambda t: Z * .003 * wave(t, 8)), **lugs(lambda t: .002 * breath(t, 4))}, glow=[(0, .75), (2, 1.25), (4, .75), (6, 1.25), (8, .75)])
+F = .95; k = m.shot([F], .07, 6, 2, 5)
+m.play('Fire', 2.4, {'weapon': dict(rot=plus(k['rot'], lambda t: X * 2 * ramp(t, .3, .85) * (1 - ramp(t, F, F + .05))), move=plus(k['move'], lambda t: Z * .035 * ramp(t, .25, .9) * (1 - ramp(t, F, F + .12)))), 'ring': dict(rot=lambda t: gy(t, .3, 5) * ramp(t, .2, .85) * (1 - ramp(t, F, F + .1)) + gy(np.asarray(t) - F, .5, 4) * ramp(t, F, F + .06) * (1 - ramp(t, F + .2, 2)) + Z * 90 * ramp(t, .1, F + .1), move=lambda t: Z * (-.018 * ramp(t, .2, .85) * (1 - ramp(t, F - .02, F + .03)) + .035 * bump(t, F + .07, .1))), **lugs(lambda t: -.012 * ramp(t, .3, .85) * (1 - ramp(t, F, F + .04)) + .02 * bump(t, F + .08, .16)), **fins(lambda t: 34 * ramp(t, F + .05, F + .12) * (1 - ramp(t, 1.5, 2))), 'flash': m.flash([F], [0, CY, .7], .06)}, loop=False, sound='boom', soundAt=F, glow=[(0, 1), (.5, .5), (.88, .12), (.94, .1), (.97, 3), (1.25, .5), (2.4, 1)])
+m.play('Event Horizon', 6, {'weapon': dict(rot=lambda t: np.hstack([wave(t, 3, 1), wave(t, 6, 2), wave(t, 6, 3, .2)]), move=lambda t: Y * .006 * wave(t, 3)), 'ring': dict(rot=lambda t: gy(t, 1.5, 7) + Z * 360 * np.asarray(t)[:, None] / 6, move=lambda t: Z * (.018 + .008 * wave(t, 3))), **lugs(lambda t: .012 + .006 * wave(t, 1.5)), **fins(lambda t: 24 + 10 * wave(t, 3, 1, .3))}, sound='charge', glow=[(0, 1.2), (.75, 2), (1.5, 1.2), (2.25, 2), (3, 1.2), (3.75, 2), (4.5, 1.2), (5.25, 2), (6, 1.2)])
+c = lambda t: pulse(t, .2, 3.4, 1.6, .25)
+m.play('Collapse', 4.2, {'weapon': dict(rot=lambda t: c(t) * (v3(5, 0, 0) + noise(t, .26, .7, 5)) - X * 5 * spring(t, 3.45, 1, 3, 5), move=lambda t: c(t) * v3(0, -.006, .02) - Z * .03 * spring(t, 3.45, 1, 3, 5)), 'ring': dict(move=lambda t: -Z * .022 * c(t) + Z * .03 * spring(t, 3.42, 1, 3, 6), rot=lambda t: Z * -180 * ramp(t, .2, 3.4) + gy(t, .4, 3) * c(t) + Z * 180 * ramp(t, 3.4, 4.0)), **lugs(lambda t: -.014 * c(t) + .012 * spring(t, 3.45, 1, 4, 6)), 'dial.L': dict(move=lambda t: -X * .003 * c(t)), 'dial.R': dict(move=lambda t: X * .003 * c(t)), **fins(lambda t: 60 * ramp(t, 3.4, 3.5) * (1 - ramp(t, 3.6, 4)))}, loop=False, sound='whoosh', soundAt=.3, glow=[(0, 1), (1.4, .4), (2.6, .08), (3.35, .05), (3.45, 3), (3.8, 1.2), (4.2, 1)])
+m.play('Cell Swap', 3.2, {'weapon': dict(rot=[(0, O), (.5, (-9, 18, -24)), (1.8, (-10, 17, -27)), (1.93, (-13, 17, -29), 'out'), (2.25, (-7, 11, -17)), (3.2, O)], move=[(0, O), (.5, (0, .06, 0)), (2.2, (0, .06, 0)), (3.2, O)]), 'cell': dict(move=[(.5, O), (.6, (0, -.007, 0), 'out'), (.75, (0, -.007, 0)), (1.05, (0, -.15, -.02), 'in'), (1.35, (0, -.15, -.02)), (1.8, (0, -.012, 0), 'out'), (1.89, O, 'in')], rot=[(.78, O), (1.05, (16, 0, 0)), (1.35, (16, 0, 0)), (1.7, O)]), 'ring': dict(rot=lambda t: gy(t, .4, 6) * bump(t, 2.3, .4) + Z * 90 * ramp(t, 1.95, 2.7)), **lugs(lambda t: -.008 * pulse(t, .9, 2.1, .3, .15) + .008 * bump(t, 2.35, .25))}, loop=False, sound='clack', soundAt=1.87, glow=[(0, 1), (.7, .8), (1, .1), (1.88, .1), (2.2, 2.4), (3.2, 1)])
+m.done(['Idle', 'Fire', 'Event Horizon', 'Collapse', 'Cell Swap'], ['floating muzzle ring that wobbles like a gyroscope', '4 lugs that slide in and out', '2 side dials', 'dark cell with its bay', '2 cooling fins over lit bays'])

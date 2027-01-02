@@ -1,0 +1,22 @@
+import sys; sys.path.insert(0, '/home/claude/rig-motion-lab/src/review/passes_glass')
+from _vehicles_kit import *
+m = Veh('v062_harborguard')
+FR, SD, RR = (163, 165, 168), (159, 160, 161, 162, 169, 170, 171, 172), (164, 166, 167)
+WN = {q: m.tri([q]) for q in FR + SD + RR}; SL = [m.tri([q]) for q in (224, 225)]; BL = m.tri([226])
+im = m.cabin(-2.46, 1.12, 3.02, n=9, m=9, off=.05, col=(.12, .13, .14), ceil=(.3, .31, .32), floor=(.03, .035, .045), ymax=4.08, wmax=1.36, glow=(.08, .085, .09))
+for q, T in WN.items(): m.hole(m._find(T), 0 if q in SD else 2, im, inset=.02, depth=.34, k=1.1)
+for T in WN.values(): m.pane(m._find(T), 'car.windscreen', alpha=.05)
+CB = (.035, .04, .045); m.box([0, 3.2, .78], [2.3, .42, .46], bev=.04, bone='body', color=CB, rough=.6, metal=.1); D, U = unit([0, .5, -1]), unit([0, 1, .5]); m.box([0, 3.47, .84], [2.3, .2, .3], bev=.03, rot=rotm('x', 26), bone='body', color=COAL, rough=.6, metal=.2)
+for x, c in ((-.86, (.1, .8, .35)), (-.43, (.15, .55, 1)), (0, (.15, .55, 1)), (.43, (1, .5, .1)), (.86, (.1, .8, .35))): m.screen(np.array([x, 3.49, .84]) + D * .165, [.34, .2], D, U, c, strength=1.0)
+m.wheel_([.43, 3.5, .46], .2, 35)
+for x in (-.55, .43): m.chair([x, 3.24, .02], .9, (.02, .025, .035)); m.cyl([x, 3.02, .02], [x, 3.26, .02], .07, bone='body', color=(.25, .26, .27), rough=.4, metal=.7)
+m.chair([-.6, 3.1, -1.9], .8, (.02, .03, .06), wide=1.4); m.box([.9, 3.25, -1.6], [.55, .46, .9], bev=.03, bone='body', color=CB, rough=.6, metal=.1); m.screen([.9, 3.6, -1.6], [.36, .24], unit([-1, .2, 0]), unit([.2, 1, 0]), (.15, .55, 1), strength=1.0)
+for z in (-1.4, .1): m.box([0, 4.06, z], [.9, .03, .14], bev=.01, bone='body', mat=m.lightmat((1, .9, .72), 1.6), color=(1, 1, 1), wear=0)
+for T in SL: c = (T.reshape(-1, 3).min(0) + T.reshape(-1, 3).max(0)) / 2; m.reassign(m.sel(parts=m._find(T)), m.lightmat((1, .95, .82), 1.6)); m.lathe(c + [0, 0, .008], c + [0, 0, .05], [(0, .118), (.5, .095), (1, .012)], 22, bone='body', mat=m.glassmat('car.headlight', alpha=.06), color=(1, 1, 1), wear=0, angle=80)
+# blue bar under a clear blue cover, pulsing
+c = (BL.reshape(-1, 3).min(0) + BL.reshape(-1, 3).max(0)) / 2; roof = m.on([0, 60, c[2] - .62], [0, -1, 0]); d = np.array([0, roof[1] + .12 - c[1], -.62]); print('bar', c, 'roof', roof)      # the bar hung in front of the roof: seat it on the roof
+m.move(m.sel(parts=m._find(BL)), d); BL = BL + d; c = c + d; m.box(c - [0, .09, 0], [1.0, .08, .14], bev=.015, bone='body', color=COAL, rough=.6, metal=.2); m.reassign(m.sel(parts=m._find(BL)), m.lightmat((.04, .18, 1), 2.2, dict(mode='pulse', rate=1.2, amt=.55))); m.box(c + [0, .01, 0], [1.16, .15, .21], bev=.04, bone='body', mat=m.glassmat('glass.window', tint=(.45, .62, 1), alpha=.08), color=(1, 1, 1), wear=0)
+for sx, cl in ((1, RED), (-1, GREEN)): h = m.on([sx * 30, 3.98, .9], [-sx, 0, 0]); m.box(h + [sx * .02, 0, -.1], [.14, .2, .05], bev=.01, bone='body', color=COAL, rough=.6, metal=.2); m.nav(h + [sx * .05, 0, .02], .065, cl, axis=(0, 1, 0), long=2.4)
+top = m.on([0, 60, -1.482], [0, -1, 0]); m.nav(top + [0, .05, 0], .07, WHITE, axis=(0, 1, 0), long=2.2, strength=3)
+h = m.on([0, 3.4, -30], [0, 0, 1]); h = m.on([0, 2.7, -30], [0, 0, 1]); m.nav(h + [0, 0, -.04], .065, WHITE, axis=(0, 1, 0), long=2.2, strength=3); print('stern', h, 'top', top)
+m.save(views=[([0, 3.6, 0], 4.6, .7, .12), ([0, 3.6, -.4], 4.0, 1.57, .1), ([0, 3.6, -1.4], 4.4, 3.6, .15), ([0, 5, .5], 4.6, .4, .2)])

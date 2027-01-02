@@ -1,0 +1,21 @@
+{
+ "id": "t07_retarget",
+ "name": "Biped retarget test",
+ "template": "biped",
+ "size": {
+  "axis": "height",
+  "metres": 1.8
+ },
+ "retopo": {
+  "mode": "decimate",
+  "faces": 12000
+ },
+ "retarget": {
+  "from": "xbot",
+  "clips": [
+   "Idle",
+   "Walk",
+   "Run"
+  ]
+ }
+}

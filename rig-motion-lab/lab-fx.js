@@ -5,7 +5,7 @@
    freeze when a clip is paused and cost nothing when off. One instanced draw of camera-facing quads, sorted back to front,
    premultiplied alpha: glow particles add light, smoke particles cover.
    EMITTERS (an entry's fx: [...], fx.json for models built by the pipelines, or found automatically)
-     { type: 'thruster', node, at, dir, r, len, color, core }   flame cone and hot core at a nozzle; brighter in Cruise, Launch, Drive...
+     { type: 'thruster', node, at, dir, r, len, color, core }   flame cone and hot core at a nozzle; knots and embers at full thrust; follows the clip's power curve, nothing at 0
      { type: 'smoke', node, at, dir, r, color, rate }          exhaust puffs that rise, grow and fade
      { type: 'muzzle', ... }                                    a burst on Fire: flash, sparks streaking out, a smoke puff
    at/dir are in the node's frame (default 'root'), r and len in metres. A model with a 'flash' bone (every weapon, the tank)
@@ -57,13 +57,13 @@ void main(){
   function setup(m) {
     const e = m.entry || {}, L = [];
     for (const f of (e.fx || FXJSON[e.id] || [])) L.push({ ...f });
-    const fl = m.nodes.findIndex(n => n.name === 'flash');
-    if (fl >= 0 && e.muzzle !== false) L.push({ type: 'muzzle', flash: fl, t0: Float32Array.from(m.nodes[fl].t), color: glowColor(e), bursts: [], lit: false, energy: !!(e.fxColor || /glow/.test(e.about || '') && !/no glow/.test(e.about || '')) });
+    // one burst emitter per muzzle: bones flash, flash2, flash3 ...
+    m.nodes.forEach((n, fl) => { if (!/^flash\d*$/.test(n.name || '') || e.muzzle === false) return; L.push({ type: 'muzzle', flash: fl, t0: Float32Array.from(m.nodes[fl].t), color: glowColor(e), bursts: [], lit: false, energy: !!(e.fxColor || /glow/.test(e.about || '') && !/no glow/.test(e.about || '')) }); });
     for (const f of L) { f.ni = Math.max(0, m.nodes.findIndex(n => n.name === (f.node || 'root'))); }
     m._fx = L; m._fxR = m.radius || 1;
   }
   function intensity(m) {
-    const a = m.anims[S.anim.cur]; const n = a ? a.name : '';
+    const a = m.anims[S.anim.cur]; const n = a ? a.name : ''; if (a && a.power !== undefined) return H.clipCurve('power', 1);
     if (/cruise|launch|thrust|boost|climb|soar|fly|drive|barrel|bank|corner|stoop|dash/i.test(n)) return 1.6;
     if (/park|brake|power ?down|collapse/i.test(n)) return 0.35; return 0.85;
   }
@@ -72,22 +72,24 @@ void main(){
   function emit(m, f, eye) {
     const n = m.nodes[f.ni], W = n ? n.world : null, t = S.time, R = m._fxR;
     if (f.type === 'muzzle') {
-      const fn = m.nodes[f.flash], A = S.anim, d = Math.hypot(fn.t[0] - f.t0[0], fn.t[1] - f.t0[1], fn.t[2] - f.t0[2]), lit = d > 1e-4;
+      const fn = m.nodes[f.flash], A = S.anim, c0 = m.cur ? m.cur.t : null, k0 = f.flash * 3, d = c0 ? Math.hypot(c0[k0] - f.t0[0], c0[k0 + 1] - f.t0[1], c0[k0 + 2] - f.t0[2]) : 0, lit = d > 1e-4;
       if (lit && !f.lit) { const at = [fn.world[12], fn.world[13], fn.world[14]];
         const c = m.center || [0, 0, 0], ext = m.ext, ax = ext.indexOf(Math.max(...ext)); const dir = [0, 0, 0]; dir[ax] = Math.sign(at[ax] - c[ax]) || 1;
-        f.bursts.push({ clip: A.cur, t0: A.t, at, dir }); if (f.bursts.length > 4) f.bursts.shift(); }
+        const q = c0 && m.cur.r, i4 = f.flash * 4, r0 = m.rest && m.rest.r, moved = q && r0 && Math.abs(q[i4] * r0[i4] + q[i4 + 1] * r0[i4 + 1] + q[i4 + 2] * r0[i4 + 2] + q[i4 + 3] * r0[i4 + 3]) < 0.99999; if (moved) { const w = nrm([fn.world[8], fn.world[9], fn.world[10]]); dir[0] = w[0]; dir[1] = w[1]; dir[2] = w[2]; }   // a clip that turns the flash bone aims the burst along its +Z
+        const sc = c0 ? m.cur.s[k0] : 1;   // and its scale sizes it
+        const on = m.live && m.live.top, kc = on ? 'top' + on.k : A.cur, tc = on ? on.t : A.t; f.bursts.push({ clip: kc, t0: tc, at, dir, sc }); if (f.bursts.length > 8) f.bursts.shift(); const ac = m.anims[on ? on.k : A.cur]; if (ac && A.playing && H.playSound && /^(shot|zap|boom)$/.test(ac.sound || '') && tc > ac.soundAt + 0.05) H.playSound(ac.sound); }   // a burst: every round is heard
       f.lit = lit;
       for (const b of f.bursts) {
-        if (b.clip !== S.anim.cur) continue; const age = S.anim.t - b.t0; if (age < 0 || age > 1.4) continue;
-        const r = R * 0.05, dir = b.dir, up = Math.abs(dir[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], s1 = nrm(crs(dir, up)), s2 = crs(s1, dir), col = f.color, hot = lerp3(col, [1, 1, 1], 0.55);
+        const on = m.live && m.live.top, top = on && b.clip === 'top' + on.k; if (!top && b.clip !== S.anim.cur) continue; const age = (top ? on.t : S.anim.t) - b.t0; if (age < 0 || age > 1.4) continue;
+        const r = R * 0.05 * (b.sc || 1), dir = b.dir, up = Math.abs(dir[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], s1 = nrm(crs(dir, up)), s2 = crs(s1, dir), col = f.color, hot = lerp3(col, [1, 1, 1], 0.55);
         if (age < 0.09) { const k = 1 - age / 0.09;                                    // flash: a bright core and petals along the bore
           put(b.at, r * 2.2 * (0.6 + k), hot, 1.6 * k, 0, 0, 1); for (let i = 0; i < 5; i++) { const g = (i + 1) / 5; put([b.at[0] + dir[0] * r * 2.4 * g, b.at[1] + dir[1] * r * 2.4 * g, b.at[2] + dir[2] * r * 2.4 * g], r * (1.5 - g) * (0.7 + k), col, 1.1 * k, 0, h1(i, 3) * 6, i); }
           for (let i = 0; i < 4; i++) { const a = i * 1.5708 + h1(i, 9); const p = [b.at[0] + (s1[0] * Math.cos(a) + s2[0] * Math.sin(a)) * r * 1.4 + dir[0] * r * 0.5, b.at[1] + (s1[1] * Math.cos(a) + s2[1] * Math.sin(a)) * r * 1.4 + dir[1] * r * 0.5, b.at[2] + (s1[2] * Math.cos(a) + s2[2] * Math.sin(a)) * r * 1.4 + dir[2] * r * 0.5]; put(p, r * 0.9 * k, col, 0.9 * k, 0, 0, i); } }
-        for (let i = 0; i < 16; i++) { const life = 0.18 + 0.2 * h1(i, 1); if (age > life) continue; const g = age / life, sp = R * (1.2 + 1.6 * h1(i, 2)), a = h1(i, 4) * 6.283, cone = 0.35 * h1(i, 5);   // sparks
+        for (let i = 0; i < 16; i++) { const life = 0.18 + 0.2 * h1(i, 1); if (age > life) continue; const g = age / life, sp = R * (b.sc || 1) * (1.2 + 1.6 * h1(i, 2)), a = h1(i, 4) * 6.283, cone = 0.35 * h1(i, 5);   // sparks
           const v = nrm([dir[0] + (s1[0] * Math.cos(a) + s2[0] * Math.sin(a)) * cone, dir[1] + (s1[1] * Math.cos(a) + s2[1] * Math.sin(a)) * cone, dir[2] + (s1[2] * Math.cos(a) + s2[2] * Math.sin(a)) * cone]);
           put([b.at[0] + v[0] * sp * age, b.at[1] + v[1] * sp * age - 2 * age * age, b.at[2] + v[2] * sp * age], r * 0.22 * (1 - g), f.energy ? hot : [1, 0.75, 0.35], 1.2 * (1 - g), 0, 0, i); }
         for (let i = 0; i < 7; i++) { const life = 0.8 + 0.5 * h1(i, 6), g = age / life; if (g > 1 || age < 0.03) continue;                                                           // smoke puff
-          const sp = R * 0.35 * (0.4 + h1(i, 7)), a = h1(i, 8) * 6.283, k = 1 - Math.exp(-age * 4);
+          const sp = R * (b.sc || 1) * 0.35 * (0.4 + h1(i, 7)), a = h1(i, 8) * 6.283, k = 1 - Math.exp(-age * 4);
           const p = [b.at[0] + dir[0] * sp * k * 1.4 + (s1[0] * Math.cos(a) + s2[0] * Math.sin(a)) * r * 0.8 * k, b.at[1] + dir[1] * sp * k + r * 0.9 * age + (s1[1] * Math.cos(a) + s2[1] * Math.sin(a)) * r * 0.8 * k, b.at[2] + dir[2] * sp * k * 1.4 + (s1[2] * Math.cos(a) + s2[2] * Math.sin(a)) * r * 0.8 * k];
           const gr = f.energy ? lerp3(f.color, [0.5, 0.5, 0.55], 0.6) : [0.55, 0.53, 0.5]; put(p, r * (0.8 + 2.6 * g), gr, 0.38 * (1 - g) * Math.min(1, age * 20), f.energy ? 0 : 1, h1(i, 9) * 6, i * 0.37 + b.t0); }
       }
@@ -97,11 +99,17 @@ void main(){
     if (f.type === 'thruster') {
       const k = intensity(m) * (f.gain || 1), r = f.r || R * 0.05, len = (f.len || r * 6) * (0.55 + 0.45 * k), col = f.color || [1, 0.55, 0.18], core = f.core || lerp3(col, [1, 1, 1], 0.6);
       const up = Math.abs(dir[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], s1 = nrm(crs(dir, up)), s2 = crs(s1, dir), fl = 0.85 + 0.15 * Math.sin(t * 47 + at[0] * 13) * Math.sin(t * 31 + at[2] * 7);
-      put(at, r * 1.15 * fl, core, 0.95 * Math.min(k, 1.2), 0, 0, 0);
+      if (k < 0.03) return;                                                                                 // engines off
+      put(at, r * 1.15 * fl, core, 0.95 * Math.min(k, 1.2), 0, 0, 0); put(at, r * 2.7, col, 0.22 * Math.min(k, 1.5), 0, 0, 0);
       const n = Math.round((14 + 10 * Math.min(k, 1.6)) * Math.min(3, Math.max(1, len / (r * 4))));        // long plumes get more particles so they stay continuous
       for (let i = 0; i < n; i++) { const life = 0.16 + 0.1 * h1(i, 1), g = fr(t / life + h1(i, 2)), a = h1(i, 3) * 6.283 + t * 3, j = r * 0.35 * h1(i, 4) * (1 - g);
         const p = [at[0] + dir[0] * len * g + (s1[0] * Math.cos(a) + s2[0] * Math.sin(a)) * j, at[1] + dir[1] * len * g + (s1[1] * Math.cos(a) + s2[1] * Math.sin(a)) * j, at[2] + dir[2] * len * g + (s1[2] * Math.cos(a) + s2[2] * Math.sin(a)) * j];
         put(p, r * (1.05 - 0.75 * g) * fl, g < 0.25 ? lerp3(core, col, g / 0.25) : lerp3(col, [col[0] * 0.5, col[1] * 0.25, col[2] * 0.4], (g - 0.25) / 0.75), 0.55 * (1 - g) * Math.min(k, 1.4), 0, a, i); }
+      // full thrust: a train of bright knots standing in the plume, and embers thrown out of it that drift and die behind the ship
+      const hot = Math.min(1, Math.max(0, (k - 0.75) / 0.7)); if (hot > 0) {
+        for (let j = 0; j < 5; j++) { const d = len * (0.10 + 0.155 * j), q = (1 - j / 6) * hot * (0.85 + 0.15 * Math.sin(t * 63 + j * 2.1)); put([at[0] + dir[0] * d, at[1] + dir[1] * d, at[2] + dir[2] * d], r * (0.62 - 0.075 * j), lerp3(core, [1, 1, 1], 0.4), 0.75 * q, 0, 0, j); }
+        const e = Math.round(16 * hot); for (let i = 0; i < e; i++) { const life = 0.45 + 0.5 * h1(i, 11), u = t / life + h1(i, 12), g = fr(u), s = Math.floor(u), a = h1(i, 13 + s % 7) * 6.283, out = r * (0.25 + 1.5 * h1(i, 14 + s % 5)) * g, d = len * (0.15 + (1.5 + h1(i, 15)) * g), w = r * 0.25 * Math.sin(t * 9 + i * 1.7) * g;
+          put([at[0] + dir[0] * d + s1[0] * (Math.cos(a) * out + w) + s2[0] * Math.sin(a) * out, at[1] + dir[1] * d + s1[1] * (Math.cos(a) * out + w) + s2[1] * Math.sin(a) * out, at[2] + dir[2] * d + s1[2] * (Math.cos(a) * out + w) + s2[2] * Math.sin(a) * out], r * (0.10 + 0.09 * h1(i, 16)) * (1 - 0.6 * g), g < 0.35 ? core : col, 1.1 * (1 - g) * hot, 0, 0, i); } }
       return;
     }
     if (f.type === 'smoke') {
@@ -148,7 +156,8 @@ void main(){ vec3 c=texture(u_t,v).rgb*0.227; c+=(texture(u_t,v+u_d*1.385).rgb+t
     sizeTargets(); const M = P.main;
     gl.bindFramebuffer(gl.FRAMEBUFFER, B.a.f); gl.viewport(0, 0, B.a.w, B.a.h); gl.depthMask(true); gl.clearDepth(1); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND);
-    M.use(); M.f('u_emisOnly', 1); drawModel(M, 'opaque'); drawModel(M, 'blend'); M.f('u_emisOnly', 0);
+    M.use(); M.f('u_emisOnly', 1); drawModel(M, 'opaque');
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); drawModel(M, 'blend'); gl.depthMask(true); gl.disable(gl.BLEND); M.f('u_emisOnly', 0);     // a pane adds its own light and lets the halo of a light behind it through
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.bindVertexArray(null); blur.use();
     pass(B.a, B.b, 1, 0, 1.6); pass(B.b, B.c, 0, 1, 1.6); pass(B.c, B.b, 2.2, 0, 1.3); pass(B.b, B.c, 0, 2.2, 1.3);      // thin light strips thin out when blurred, so each stage lifts them
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); pass(B.c, null, 0.6, 0, 0.75 * S.bloomK); pass(B.a, null, 1.2, 1.2, 0.3 * S.bloomK);

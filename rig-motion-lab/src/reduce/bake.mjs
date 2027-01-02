@@ -1,0 +1,93 @@
+// Bakes a dense mesh's surface direction into the normal map of its reduced version, through the texture layout they share.
+// Each texel: the dense mesh's shading direction there (with its own normal map on top, if it has one), written in the reduced mesh's frame.
+/** { w, h, V, N (the light mesh's directions), n2 (the dense one's, if they differ), U, hi, lo, nm? (RGB bytes) } -> { map: RGB bytes, cover, clash (texels used twice), steep } */
+/** ... y0..y1: only these rows (for several workers at once) */
+export function bake({ w: W, h: H, V, N, n2, U, hi, lo, nm, tan, y0: Y0 = 0, y1: Y1 = H }) {
+const R = Y1 - Y0, A = new Float32Array(W * R * 3), hit = new Uint8Array(W * R), out = new Uint8Array(W * R * 3), o3 = Y0 * W * 3; let clash = 0, cover = 0, wide = 0; const P = new Uint16Array(W * R * 3), lo3 = [1e30, 1e30, 1e30]; let ext = 0; for (let i = 0; i < V.length; i++) if (V[i] < lo3[i % 3]) lo3[i % 3] = V[i]; for (let i = 0; i < V.length; i++) ext = Math.max(ext, V[i] - lo3[i % 3]); const qp = 65000 / (ext || 1);
+function raster(I, px, N, tan) {
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t], b = I[t + 1], c = I[t + 2], ax = U[a * 2] * W - .5, ay = U[a * 2 + 1] * H - .5, bx = U[b * 2] * W - .5, by = U[b * 2 + 1] * H - .5, cx = U[c * 2] * W - .5, cy = U[c * 2 + 1] * H - .5, D = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay); if (Math.abs(D) < 1e-9) continue;
+    // frame of this triangle: directions of growing u and v on the surface
+    const e1 = [V[b * 3] - V[a * 3], V[b * 3 + 1] - V[a * 3 + 1], V[b * 3 + 2] - V[a * 3 + 2]], e2 = [V[c * 3] - V[a * 3], V[c * 3 + 1] - V[a * 3 + 1], V[c * 3 + 2] - V[a * 3 + 2]], T = [0, 1, 2].map(k => (e1[k] * (cy - ay) - e2[k] * (by - ay)) / D), B = [0, 1, 2].map(k => (e2[k] * (bx - ax) - e1[k] * (cx - ax)) / D);
+    const x0 = Math.floor(Math.min(ax, bx, cx) - .5), x1 = Math.ceil(Math.max(ax, bx, cx) + .5), y0 = Math.floor(Math.min(ay, by, cy) - .5), y1 = Math.ceil(Math.max(ay, by, cy) + .5), pad = .75 * (Math.max(Math.abs(bx - ax), Math.abs(cx - ax), Math.abs(cx - bx), Math.abs(by - ay), Math.abs(cy - ay), Math.abs(cy - by))) / Math.abs(D);
+    for (let y = y0; y <= y1; y++) { const yy = ((y % H) + H) % H; if (yy < Y0 || yy >= Y1) continue; for (let x = x0; x <= x1; x++) {
+      let v = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / D, w = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / D, q = 1 - v - w; if (q < -pad || v < -pad || w < -pad) continue; const inside = q >= 0 && v >= 0 && w >= 0, i = (yy - Y0) * W + ((x % W) + W) % W; if (!inside && hit[i] & px.bit) continue;
+      if (!inside) { q = Math.max(q, 0); v = Math.max(v, 0); w = Math.max(w, 0); const s = q + v + w; q /= s; v /= s; w /= s; }
+      const n = [0, 1, 2].map(k => N[a * 3 + k] * q + N[b * 3 + k] * v + N[c * 3 + k] * w), l = Math.hypot(...n) || 1; n[0] /= l; n[1] /= l; n[2] /= l; let T1 = T, B1 = B; if (tan) { T1 = [0, 1, 2].map(k => tan[a * 4 + k] * q + tan[b * 4 + k] * v + tan[c * 4 + k] * w); const g = -(tan[a * 4 + 3] || 1); B1 = [(n[1] * T1[2] - n[2] * T1[1]) * g, (n[2] * T1[0] - n[0] * T1[2]) * g, (n[0] * T1[1] - n[1] * T1[0]) * g]; } px.put(i, n, T1, B1, inside, [0, 1, 2].map(k => (V[a * 3 + k] * q + V[b * 3 + k] * v + V[c * 3 + k] * w - lo3[k]) * qp));
+    } }
+  }
+}
+// tangent and bitangent of a pixel: the triangle's u and v directions laid onto its shading normal (green points against v, as glTF wants)
+function frame(n, T, B) { let d = n[0] * T[0] + n[1] * T[1] + n[2] * T[2], t = [T[0] - n[0] * d, T[1] - n[1] * d, T[2] - n[2] * d], l = Math.hypot(...t) || 1; t = t.map(x => x / l); let b = [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]]; if (b[0] * B[0] + b[1] * B[1] + b[2] * B[2] > 0) b = b.map(x => -x); return [t, b]; }
+raster(hi, { bit: 1, put(i, n, T, B, inside, p) {
+  if (inside || !(hit[i] & 1)) P.set(p, i * 3);
+  if (nm) { const [t, b] = frame(n, T, B), x = nm[o3 + i * 3] / 127.5 - 1, y = nm[o3 + i * 3 + 1] / 127.5 - 1, z = Math.max(.05, nm[o3 + i * 3 + 2] / 127.5 - 1); n = [0, 1, 2].map(k => t[k] * x + b[k] * y + n[k] * z); const l = Math.hypot(...n) || 1; n = n.map(v => v / l); }
+  if (inside) { if (hit[i] & 4 && A[i * 3] * n[0] + A[i * 3 + 1] * n[1] + A[i * 3 + 2] * n[2] < .9) clash++; else if (!(hit[i] & 4)) cover++; hit[i] |= 5; } else hit[i] |= 1; A[i * 3] = n[0]; A[i * 3 + 1] = n[1]; A[i * 3 + 2] = n[2]; } }, n2 || N);
+for (let i = 0; i < W * R; i++) { out[i * 3] = out[i * 3 + 1] = 128; out[i * 3 + 2] = 255; }
+let flat = 0, done = 0;
+raster(lo, { bit: 2, put(i, n, T, B, inside, p) {
+  hit[i] |= 2; if (!(hit[i] & 1)) return; if (Math.hypot(P[i * 3] - p[0], P[i * 3 + 1] - p[1], P[i * 3 + 2] - p[2]) > 65000 * .006) { wide++; return; }      /* another part of the model lives at this place of the picture: leave it flat */ const [t, b] = frame(n, T, B), h = [A[i * 3], A[i * 3 + 1], A[i * 3 + 2]]; let x = h[0] * t[0] + h[1] * t[1] + h[2] * t[2], y = h[0] * b[0] + h[1] * b[1] + h[2] * b[2], z = h[0] * n[0] + h[1] * n[1] + h[2] * n[2]; done++; if (z < .1) flat++; if (z < .35) { const k = Math.max(0, z + .25) / .6; x *= k; y *= k; z = .35; } /* a direction that leans out of sight would only sparkle: it is laid towards the face */ const l = Math.hypot(x, y, z);
+  out[i * 3] = Math.round((x / l + 1) * 127.5); out[i * 3 + 1] = Math.round((y / l + 1) * 127.5); out[i * 3 + 2] = Math.round((z / l + 1) * 127.5); } }, N, tan);
+return { map: out, cover, clash, steep: flat, done, wide };
+}
+/** One tangent a corner (x, y, z and the side, as glTF wants), averaged over its triangles by angle: what game engines and Blender build for themselves. */
+export function tangents(V, N, U, I) {
+  const n = V.length / 3, A = new Float64Array(n * 3), S = new Float64Array(n), O = new Float32Array(n * 4); for (let t = 0; t < I.length; t += 3) {
+    const v = [I[t], I[t + 1], I[t + 2]], e = (i, j) => [0, 1, 2].map(k => V[v[j] * 3 + k] - V[v[i] * 3 + k]), e1 = e(0, 1), e2 = e(0, 2), u1 = U[v[1] * 2] - U[v[0] * 2], v1 = U[v[1] * 2 + 1] - U[v[0] * 2 + 1], u2 = U[v[2] * 2] - U[v[0] * 2], v2 = U[v[2] * 2 + 1] - U[v[0] * 2 + 1], D = u1 * v2 - u2 * v1; if (Math.abs(D) < 1e-14) continue; const T = [0, 1, 2].map(k => (e1[k] * v2 - e2[k] * v1) / D), B = [0, 1, 2].map(k => (e2[k] * u1 - e1[k] * u2) / D);
+    for (let c = 0; c < 3; c++) { const i = v[c], m = [N[i * 3], N[i * 3 + 1], N[i * 3 + 2]], d = T[0] * m[0] + T[1] * m[1] + T[2] * m[2], x = T.map((q, k) => q - m[k] * d), l = Math.hypot(...x) || 1, a = e(c, (c + 1) % 3), b = e(c, (c + 2) % 3), w = Math.acos(Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b) || 1)))); for (let k = 0; k < 3; k++) A[i * 3 + k] += x[k] / l * w; S[i] -= w * Math.sign((m[1] * x[2] - m[2] * x[1]) * B[0] + (m[2] * x[0] - m[0] * x[2]) * B[1] + (m[0] * x[1] - m[1] * x[0]) * B[2]); }
+  }
+  for (let i = 0; i < n; i++) { const m = [N[i * 3], N[i * 3 + 1], N[i * 3 + 2]]; let x = [A[i * 3], A[i * 3 + 1], A[i * 3 + 2]], l = Math.hypot(...x); if (l < 1e-9) { x = Math.abs(m[0]) < .9 ? [1, 0, 0] : [0, 1, 0]; } const d = x[0] * m[0] + x[1] * m[1] + x[2] * m[2]; x = x.map((q, k) => q - m[k] * d); l = Math.hypot(...x) || 1; for (let k = 0; k < 3; k++) O[i * 4 + k] = x[k] / l; O[i * 4 + 3] = S[i] < 0 ? -1 : 1; } return O;
+}
+/** the same on several workers, a band of rows each */
+export async function bakeAll(a, pool) {
+  const n = pool ? pool.size * 2 : 1, B = await Promise.all(Array.from({ length: n }, (_, i) => { const b = { ...a, y0: Math.floor(a.h * i / n), y1: Math.floor(a.h * (i + 1) / n) }; return pool ? pool.run(null, null, 'bake', b) : bake(b); })), sum = k => B.reduce((s, b) => s + b[k], 0), map = new Uint8Array(a.w * a.h * 3); let o = 0; for (const b of B) { map.set(b.map, o); o += b.map.length; }
+  return { map, cover: sum('cover') / (a.w * a.h), clash: sum('clash') / Math.max(1, sum('cover')), steep: sum('steep') / Math.max(1, sum('done')), astray: sum('wide') / Math.max(1, sum('done')) };
+}
+/** The place on the dense mesh a texel looks at: a ray from a little outside straight in, so of two layers the one that shows is taken (not one that lies just
+ * under it); where the ray finds nothing, the nearest place that faces the same way. */
+export function lookIn(T, P, M, cage) {
+  const z = T.near(P[0], P[1], P[2], M[0], M[1], M[2]); if (!cage) return z; const d0 = z.t < 0 ? Infinity : Math.sqrt(z.d); T.front = true; const h = T.ray(P[0] + M[0] * cage, P[1] + M[1] * cage, P[2] + M[2] * cage, -M[0], -M[1], -M[2], false, null, cage * 2), t = T.hit; T.front = false;
+  if (h === Infinity || Math.abs(cage - h) <= d0 * 1.05) return z; const s = cage - h, r = { d: 1e30, t: -1, u: 0, v: 0, w: 0 }; T.tri(t, P[0] + M[0] * s, P[1] + M[1] * s, P[2] + M[2] * s, T.V, T.I, r); return r;
+}
+/** Vertex paint of a dense mesh (V, C four numbers a corner, I) as a picture for another layout (v, n, u, i). Colours come out sRGB, the fourth channel as it is. */
+export function paint({ w, h, V, C, I, v, n, u, i, cage }, Tree) {
+  const T = new Tree(V, I), out = new Uint8Array(w * h * 4), hit = new Uint8Array(w * h), enc = x => Math.round(255 * Math.min(1, Math.max(0, x <= .0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - .055)));
+  for (let t = 0; t < i.length; t += 3) {
+    const a = i[t], b = i[t + 1], c = i[t + 2], ax = u[a * 2] * w - .5, ay = u[a * 2 + 1] * h - .5, bx = u[b * 2] * w - .5, by = u[b * 2 + 1] * h - .5, cx = u[c * 2] * w - .5, cy = u[c * 2 + 1] * h - .5, D = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay); if (Math.abs(D) < 1e-9) continue; const e = 1.2 * Math.max(Math.abs(bx - ax), Math.abs(cx - ax), Math.abs(cx - bx), Math.abs(by - ay), Math.abs(cy - ay), Math.abs(cy - by)) / Math.abs(D);
+    for (let y = Math.max(0, Math.floor(Math.min(ay, by, cy) - 1)); y <= Math.min(h - 1, Math.ceil(Math.max(ay, by, cy) + 1)); y++) for (let x = Math.max(0, Math.floor(Math.min(ax, bx, cx) - 1)); x <= Math.min(w - 1, Math.ceil(Math.max(ax, bx, cx) + 1)); x++) {
+      let q = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / D, r = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / D, p = 1 - q - r; if (p < -e || q < -e || r < -e) continue; const inside = p >= 0 && q >= 0 && r >= 0, k = y * w + x; if (hit[k] === 2 || hit[k] && !inside) continue; if (!inside) { p = Math.max(p, 0); q = Math.max(q, 0); r = Math.max(r, 0); const s = p + q + r; p /= s; q /= s; r /= s; } hit[k] = inside ? 2 : 1; const P = [0, 1, 2].map(j => v[a * 3 + j] * p + v[b * 3 + j] * q + v[c * 3 + j] * r), N = [0, 1, 2].map(j => n[a * 3 + j] * p + n[b * 3 + j] * q + n[c * 3 + j] * r), z = lookIn(T, P, N, cage); if (z.t < 0) continue;
+      const A = I[z.t * 3], B = I[z.t * 3 + 1], G = I[z.t * 3 + 2]; for (let j = 0; j < 4; j++) { const g = C[A * 4 + j] * z.u + C[B * 4 + j] * z.v + C[G * 4 + j] * z.w; out[k * 4 + j] = j < 3 ? enc(g) : Math.round(255 * Math.min(1, Math.max(0, g))); }
+    }
+  }
+  // is it right? places all over the dense mesh, looked up on the light one: any light surface within reach that carries that colour will do
+  const L = new Tree(v, i), m = I.length / 3, step = Math.max(1, Math.floor(m / 20000)), rch = (cage || 1e-3) ** 2; let seen = 0, off = 0; for (let t = 0; t < m; t += step) {
+    const [a, b, c] = [I[t * 3], I[t * 3 + 1], I[t * 3 + 2]], P = [0, 1, 2].map(k => (V[a * 3 + k] + V[b * 3 + k] + V[c * 3 + k]) / 3), col = [0, 1, 2].map(k => enc((C[a * 4 + k] + C[b * 4 + k] + C[c * 4 + k]) / 3)); let best = 1e9; const nt = [T.N[t * 3], T.N[t * 3 + 1], T.N[t * 3 + 2]];
+    L.within(P[0], P[1], P[2], nt[0], nt[1], nt[2], rch, r => { const [A, B, G] = [i[r.t * 3], i[r.t * 3 + 1], i[r.t * 3 + 2]], x = Math.min(w - 1, Math.max(0, Math.round((u[A * 2] * r.u + u[B * 2] * r.v + u[G * 2] * r.w) * w - .5))), y = Math.min(h - 1, Math.max(0, Math.round((u[A * 2 + 1] * r.u + u[B * 2 + 1] * r.v + u[G * 2 + 1] * r.w) * h - .5))), k = (y * w + x) * 4; if (hit[y * w + x]) best = Math.min(best, Math.max(Math.abs(out[k] - col[0]), Math.abs(out[k + 1] - col[1]), Math.abs(out[k + 2] - col[2]))); }); if (best === 1e9) continue; seen++; if (best > 30) off++; }
+  // the space between the pieces takes the nearest colour, so the picture can be shrunk and packed without dark seams
+  for (let it = 0; it < 24; it++) { const add = []; for (let k = 0; k < w * h; k++) if (!hit[k]) { const x = k % w; for (const o of [x ? k - 1 : -1, x < w - 1 ? k + 1 : -1, k - w, k + w]) if (o >= 0 && o < w * h && hit[o]) { add.push(k, o); break; } } if (!add.length) break; for (let q = 0; q < add.length; q += 2) { out.copyWithin(add[q] * 4, add[q + 1] * 4, add[q + 1] * 4 + 4); hit[add[q]] = 3; } } return { map: out, off: off / Math.max(1, seen) };
+}
+/** Shading of a dense mesh (V, N, I) as a normal map for a light one with a layout of its own (v, n, u, i): each texel looks up the nearest place on the dense mesh. */
+export function bump({ w, h, V, N, I, v, n, u, i, cage, ao: reach }, Tree) {
+  const T = new Tree(V, I), out = new Uint8Array(w * h * 3).fill(128), hit = new Uint8Array(w * h); for (let k = 2; k < out.length; k += 3) out[k] = 255; let steep = 0, done = 0; const ao = reach ? new Float32Array(((w + 1) >> 1) * ((h + 1) >> 1)).fill(-1) : null, D24 = Array.from({ length: 24 }, (_, k) => { const r = Math.sqrt((k + .5) / 24), f = k * 2.399963; return [r * Math.cos(f), r * Math.sin(f), Math.sqrt(1 - r * r)]; });
+  for (let t = 0; t < i.length; t += 3) {
+    const a = i[t], b = i[t + 1], c = i[t + 2], ax = u[a * 2] * w - .5, ay = u[a * 2 + 1] * h - .5, bx = u[b * 2] * w - .5, by = u[b * 2 + 1] * h - .5, cx = u[c * 2] * w - .5, cy = u[c * 2 + 1] * h - .5, D = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay); if (Math.abs(D) < 1e-9) continue; const e = 1.2 * Math.max(Math.abs(bx - ax), Math.abs(cx - ax), Math.abs(cx - bx), Math.abs(by - ay), Math.abs(cy - ay), Math.abs(cy - by)) / Math.abs(D);
+    const E1 = [0, 1, 2].map(k => v[b * 3 + k] - v[a * 3 + k]), E2 = [0, 1, 2].map(k => v[c * 3 + k] - v[a * 3 + k]), TT = [0, 1, 2].map(k => (E1[k] * (cy - ay) - E2[k] * (by - ay)) / D), BB = [0, 1, 2].map(k => (E2[k] * (bx - ax) - E1[k] * (cx - ax)) / D);
+    for (let y = Math.max(0, Math.floor(Math.min(ay, by, cy) - 1)); y <= Math.min(h - 1, Math.ceil(Math.max(ay, by, cy) + 1)); y++) for (let x = Math.max(0, Math.floor(Math.min(ax, bx, cx) - 1)); x <= Math.min(w - 1, Math.ceil(Math.max(ax, bx, cx) + 1)); x++) {
+      let q = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / D, r = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / D, p = 1 - q - r; if (p < -e || q < -e || r < -e) continue; const inside = p >= 0 && q >= 0 && r >= 0, k = y * w + x; if (hit[k] === 2 || hit[k] && !inside) continue; hit[k] = inside ? 2 : 1; let P0 = Math.max(p, 0), Q0 = Math.max(q, 0), R0 = Math.max(r, 0); const s = P0 + Q0 + R0; P0 /= s; Q0 /= s; R0 /= s;
+      const P = [0, 1, 2].map(j => v[a * 3 + j] * P0 + v[b * 3 + j] * Q0 + v[c * 3 + j] * R0), M = [0, 1, 2].map(j => n[a * 3 + j] * P0 + n[b * 3 + j] * Q0 + n[c * 3 + j] * R0); let l = Math.hypot(...M) || 1; for (let j = 0; j < 3; j++) M[j] /= l; const z = lookIn(T, P, M, cage); if (z.t < 0) continue; const A = I[z.t * 3] * 3, B = I[z.t * 3 + 1] * 3, G = I[z.t * 3 + 2] * 3, S = [0, 1, 2].map(j => N[A + j] * z.u + N[B + j] * z.v + N[G + j] * z.w);
+      let d = TT[0] * M[0] + TT[1] * M[1] + TT[2] * M[2]; const X = TT.map((g, j) => g - M[j] * d); l = Math.hypot(...X); if (l < 1e-12) continue; for (let j = 0; j < 3; j++) X[j] /= l; let Y = [M[1] * X[2] - M[2] * X[1], M[2] * X[0] - M[0] * X[2], M[0] * X[1] - M[1] * X[0]]; if (Y[0] * BB[0] + Y[1] * BB[1] + Y[2] * BB[2] > 0) Y = Y.map(g => -g);
+      let gx = S[0] * X[0] + S[1] * X[1] + S[2] * X[2], gy = S[0] * Y[0] + S[1] * Y[1] + S[2] * Y[2], gz = S[0] * M[0] + S[1] * M[1] + S[2] * M[2]; done++; if (gz < .1) steep++; if (gz < .3) { const f = Math.max(0, gz + .25) / .55; gx *= f; gy *= f; gz = .3; } l = Math.hypot(gx, gy, gz) || 1;
+      if (ao && inside && ao[(y >> 1) * ((w + 1) >> 1) + (x >> 1)] < 0) { // shadow in the creases: how much of the sky over this place is closed within reach
+        const m = Math.hypot(...S) || 1, nn = S.map(q => q / m), f = [T.N[z.t * 3], T.N[z.t * 3 + 1], T.N[z.t * 3 + 2]], fl = Math.hypot(...f) || 1, e = reach * .01, o = [0, 1, 2].map(j => (V[A + j] * z.u + V[B + j] * z.v + V[G + j] * z.w) + f[j] / fl * e), a1 = Math.abs(nn[1]) < .9 ? [nn[2], 0, -nn[0]] : [0, -nn[2], nn[1]], al = Math.hypot(...a1); for (let j = 0; j < 3; j++) a1[j] /= al; const a2 = [nn[1] * a1[2] - nn[2] * a1[1], nn[2] * a1[0] - nn[0] * a1[2], nn[0] * a1[1] - nn[1] * a1[0]], rot = ((x * 12.9898 + y * 78.233) % 1) * 6.283, cr = Math.cos(rot), sr = Math.sin(rot); let shut = 0;
+        for (const q of D24) { const qx = q[0] * cr - q[1] * sr, qy = q[0] * sr + q[1] * cr, dx = a1[0] * qx + a2[0] * qy + nn[0] * q[2], dy = a1[1] * qx + a2[1] * qy + nn[1] * q[2], dz = a1[2] * qx + a2[2] * qy + nn[2] * q[2]; if (dx * f[0] + dy * f[1] + dz * f[2] <= 0) { continue; } const h = T.ray(o[0], o[1], o[2], dx, dy, dz, false, null, reach); if (h !== Infinity) shut += 1 - h / reach; }
+        ao[(y >> 1) * ((w + 1) >> 1) + (x >> 1)] = 1 - shut / 24;
+      }
+      out[k * 3] = Math.round((gx / l + 1) * 127.5); out[k * 3 + 1] = Math.round((gy / l + 1) * 127.5); out[k * 3 + 2] = Math.round((gz / l + 1) * 127.5);
+    }
+  }
+  if (ao) { // four neighbours of the half-size grid, then blue: the map keeps x and y, the viewer works out z
+    const W2 = (w + 1) >> 1, H2 = (h + 1) >> 1, o = new Float32Array(ao.length).fill(-1); for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) { if (ao[y * W2 + x] < 0) continue; let s = 0, m = 0; for (let b = Math.max(0, y - 1); b <= Math.min(H2 - 1, y + 1); b++) for (let a = Math.max(0, x - 1); a <= Math.min(W2 - 1, x + 1); a++) { const q = ao[b * W2 + a]; if (q >= 0) { const g = (a === x ? 2 : 1) * (b === y ? 2 : 1); s += q * g; m += g; } } o[y * W2 + x] = s / m; }
+    for (let k = 0; k < w * h; k++) { if (!hit[k]) continue; const x = (k % w) >> 1, y = Math.floor(k / w) >> 1; let q = o[y * W2 + x]; if (q < 0) { let s = 0, m = 0; for (let b = Math.max(0, y - 1); b <= Math.min(H2 - 1, y + 1); b++) for (let a = Math.max(0, x - 1); a <= Math.min(W2 - 1, x + 1); a++) if (o[b * W2 + a] >= 0) { s += o[b * W2 + a]; m++; } q = m ? s / m : 1; } out[k * 3 + 2] = Math.round(q * 255); }
+  }
+  for (let it = 0; it < 8; it++) { const add = []; for (let k = 0; k < w * h; k++) if (!hit[k]) { const x = k % w; for (const o of [x ? k - 1 : -1, x < w - 1 ? k + 1 : -1, k - w, k + w]) if (o >= 0 && o < w * h && hit[o]) { add.push(k, o); break; } } if (!add.length) break; for (let q = 0; q < add.length; q += 2) { out.copyWithin(add[q] * 3, add[q + 1] * 3, add[q + 1] * 3 + 3); hit[add[q]] = 3; } } return { map: out, steep: steep / Math.max(1, done) };
+}
