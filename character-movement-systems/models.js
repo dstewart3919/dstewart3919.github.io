@@ -52,8 +52,8 @@ class Skinned{ // one loaded character, ready to follow a dummy
   show(v){for(const m of this.meshes)m.visible=v}
   dispose(){for(const m of this.meshes){m.removeFromParent();m.geometry.dispose();m.material.dispose()}}
 }
-const MODELS={dummy:'Crash-test dummy',trooper:'Trooper'},MODEL={id:'dummy',cache:{},msg:''};
-async function useModel(id,file){MODEL.msg='Loading';drawModelMsg();try{let S=MODEL.cache[id];if(id!=='dummy'&&!S){let buf;if(file)buf=await file.arrayBuffer();else{const k={trooper:'TROOPER_GLB_DEFLATE_B64'}[id];if(!window[k])await script(id+'.js');buf=await new Response(new Blob([Uint8Array.from(atob(window[k]),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()}
+const MODELS={dummy:'Crash-test dummy',trooper:'Trooper',testbot:'Testbot'},MODEL={id:'dummy',cache:{},msg:''};
+async function useModel(id,file){MODEL.msg='Loading';drawModelMsg();try{let S=MODEL.cache[id];if(id!=='dummy'&&!S){let buf;if(file)buf=await file.arrayBuffer();else{const k={trooper:'TROOPER_GLB_DEFLATE_B64',testbot:'T01_TESTBOT_GLB_DEFLATE_B64'}[id];if(!window[k])await script(id+'.js');buf=await new Response(new Blob([Uint8Array.from(atob(window[k]),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()}
       S=await Skinned.load(buf,scene,A.u);MODEL.cache[id]=S;if(file)MODELS[id]=file.name.replace(/\.[^.]+$/,'').slice(0,24)}
     for(const k in MODEL.cache)MODEL.cache[k].show(false);MODEL.id=id;A.skin=S||null;A.show(A.on);if(S)A.write();MODEL.msg=S?`${Object.keys(S.map).length} of 21 bones matched, ${Math.round(S.tris/1000)}k triangles.`:''}catch(e){MODEL.msg=e.message||'That file could not be read.';console.warn(e)}panel()}
 const drawModelMsg=()=>{const m=$('#mmsg');if(m)m.textContent=MODEL.msg};
